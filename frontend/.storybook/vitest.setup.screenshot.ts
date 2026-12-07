@@ -1,9 +1,8 @@
 import { screenshot } from '@storycap-testrun/browser'
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { page } from 'vitest/browser'
 
-import { SCREENSHOT_VIEWPORT } from './screenshot-viewport'
-
+<<<<<<< before updating
 // story の props に固定タイムスタンプを渡していても formatRelative 等の相対時刻表示は
 // 実行時刻基準で変わるため、システム時刻を固定してスクリーンショットを決定的にする
 vi.setSystemTime(new Date('2026-01-15T10:00:00+09:00'))
@@ -23,6 +22,19 @@ document.head.appendChild(style)
 beforeEach(async () => {
   await page.viewport(SCREENSHOT_VIEWPORT.width, SCREENSHOT_VIEWPORT.height)
 })
+||||||| last update
+// Relative-time UI (e.g. "3 minutes ago") renders differently on every run
+// unless the system clock is pinned.
+vi.setSystemTime(new Date('2024-01-01T00:00:00+09:00'))
+
+beforeEach(async () => {
+  await page.viewport(SCREENSHOT_VIEWPORT.width, SCREENSHOT_VIEWPORT.height)
+})
+=======
+// Relative-time UI (e.g. "3 minutes ago") renders differently on every run
+// unless the system clock is pinned.
+vi.setSystemTime(new Date('2024-01-01T00:00:00+09:00'))
+>>>>>>> after updating
 
 // Playwright のキャレット非表示等の撮影前処理は保留中の再描画を待たないため、
 // rAF を 2 段ネストして 1 フレーム分の描画が実際に反映されるのを待ってから撮影する
