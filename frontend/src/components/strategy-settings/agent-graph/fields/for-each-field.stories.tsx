@@ -64,6 +64,7 @@ export const WithArrayOption: Story = {
 }
 
 export const Selected: Story = {
+  tags: ['desktop-only'],
   name: 'shows a selected array output to process for each run.',
   args: {
     phases: [ALPHA, BETA],

@@ -207,6 +207,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Populated: Story = {
+  tags: ['desktop-only'],
   name: 'shows portfolio, upcoming activity, and review items together.',
 }
 
@@ -239,6 +240,7 @@ export const Empty: Story = {
 }
 
 export const MissingMarketValue: Story = {
+  tags: ['desktop-only'],
   name: 'shows unavailable portfolio totals and holdings without observed prices.',
   args: {
     ...args,

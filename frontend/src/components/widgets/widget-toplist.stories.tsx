@@ -253,6 +253,7 @@ export const NarrowWidth: Story = {
 }
 
 export const MediumWidth: Story = {
+  tags: ['desktop-only'],
   name: '幅 600 px でバーの差を比較する。',
   render: (args) => (
     <div className="w-150">
@@ -262,6 +263,7 @@ export const MediumWidth: Story = {
 }
 
 export const WideWidth: Story = {
+  tags: ['desktop-only'],
   name: '幅 1120 px で名称とバーをゆったり表示する。',
   render: (args) => (
     <div className="w-280">
@@ -302,6 +304,7 @@ export const SelectedGroup: Story = {
 }
 
 export const SharedScaleComparison: Story = {
+  tags: ['desktop-only'],
   name: '同じ基準日と尺度を使う左右のリストを比較する。',
   args: { result: comparisonResult, viz: singleLayerViz },
   render: (args) => {

@@ -58,6 +58,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Comparison: Story = {
+  tags: ['desktop-only'],
   name: '口座ごとの成績を専用ページで比較する。',
 }
 

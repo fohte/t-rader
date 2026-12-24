@@ -149,6 +149,7 @@ export const ToggleOff: Story = {
 }
 
 export const ToggleOn: Story = {
+  tags: ['desktop-only'],
   name: 'shows the graph editor switched on with one configured phase.',
   args: {
     purpose: 'sample-purpose',
@@ -160,6 +161,7 @@ export const ToggleOn: Story = {
 }
 
 export const MultiPhaseWithForEach: Story = {
+  tags: ['desktop-only'],
   name: 'shows a later phase referencing an earlier array field.',
   args: {
     purpose: 'sample-purpose',
@@ -171,6 +173,7 @@ export const MultiPhaseWithForEach: Story = {
 }
 
 export const Operation: Story = {
+  tags: ['desktop-only'],
   name: 'shows an operation phase with its input bindings and shared limits.',
   args: {
     purpose: 'sample-purpose',
@@ -182,6 +185,7 @@ export const Operation: Story = {
 }
 
 export const WithError: Story = {
+  tags: ['desktop-only'],
   name: 'highlights a phase with a configuration error.',
   args: {
     purpose: 'sample-purpose',

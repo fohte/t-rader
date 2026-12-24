@@ -79,6 +79,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Comparison: Story = {
+  tags: ['desktop-only'],
   name: '複数口座の成績を同じ表で比較する。',
 }
 
@@ -88,6 +89,7 @@ export const NoAccounts: Story = {
 }
 
 export const NoClosedTrades: Story = {
+  tags: ['desktop-only'],
   name: '決済がない口座の勝率をダッシュで表示する。',
   args: { stats: [noClosedTradeStats] },
 }

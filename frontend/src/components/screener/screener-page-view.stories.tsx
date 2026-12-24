@@ -112,6 +112,7 @@ export const AgentRequest: Story = {
 }
 
 export const MobileResults: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォンでは銘柄をカードで表示します。',
   args,
   globals: { viewport: { value: 'mobileScreener' } },
@@ -160,6 +161,7 @@ export const AdditionalPageError: Story = {
 }
 
 export const MobileFilters: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォン向けの全画面条件パネルを表示します。',
   args: { ...args, mobileFiltersOpen: true, search: { markets: ['プライム'] } },
   globals: { viewport: { value: 'mobileScreener' } },
@@ -193,6 +195,7 @@ export const NoSectorOptions: Story = {
 }
 
 export const MobileAgentRequest: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォンの条件画面下部からエージェントに依頼できます。',
   args: { ...args, mobileFiltersOpen: true, onAskAgent: () => {} },
   globals: { viewport: { value: 'mobileScreener' } },
@@ -272,6 +275,7 @@ export const SaveError: Story = {
 }
 
 export const MobileSavedScreen: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォンで保存した条件と結果を表示します。',
   args: SelectedSavedScreen.args,
   globals: { viewport: { value: 'mobileScreener' } },
@@ -290,6 +294,7 @@ export const MobileSavedScreen: Story = {
 }
 
 export const MobileSavedScreensMenuOpen: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォンで保存した条件のメニューを開いています。',
   args: { ...MobileSavedScreen.args, savedScreensMenuOpen: true },
   globals: { viewport: { value: 'mobileScreener' } },
@@ -297,6 +302,7 @@ export const MobileSavedScreensMenuOpen: Story = {
 }
 
 export const MobileEditedSavedScreensMenuOpen: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォンで変更した条件を上書き保存できます。',
   args: {
     ...MobileSavedScreen.args,

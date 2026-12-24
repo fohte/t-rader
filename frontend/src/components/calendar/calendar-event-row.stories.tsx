@@ -250,6 +250,8 @@ const centralBankTankanDocumentStatus: CalendarCentralBankStatus = {
   ],
 }
 
+// 高さが mobile project の 667px を超える viewport は、mobile project では撮影が失敗するので
+// desktop-only タグを付けて desktop project で撮る
 const mobileCalendarViewport = {
   globals: { viewport: { value: 'mobileCalendarIndicator' } },
   parameters: {
@@ -457,6 +459,7 @@ export const PublicationUnconfirmed: Story = {
 }
 
 export const IndicatorDocumentAvailableMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で個別資料へのリンクを表示します。',
   ...mobileCalendarViewport,
   args: {
@@ -472,6 +475,7 @@ export const IndicatorDocumentAvailableMobile: Story = {
 }
 
 export const IndicatorHalfYearDocumentMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で半期の対象期間と個別資料へのリンクを表示します。',
   ...mobileCalendarViewport,
   args: {
@@ -487,6 +491,7 @@ export const IndicatorHalfYearDocumentMobile: Story = {
 }
 
 export const IndicatorYearDocumentMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で年次の対象期間と個別資料へのリンクを表示します。',
   ...mobileCalendarViewport,
   args: {
@@ -502,6 +507,7 @@ export const IndicatorYearDocumentMobile: Story = {
 }
 
 export const IndicatorOfficialListingMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で個別資料未確認の公式一覧を表示します。',
   ...mobileCalendarViewport,
   args: {
@@ -517,6 +523,7 @@ export const IndicatorOfficialListingMobile: Story = {
 }
 
 export const IndicatorDestinationUnconfirmedMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で遷移先が未確認の指標を非リンクで表示します。',
   ...mobileCalendarViewport,
   args: {
@@ -532,6 +539,7 @@ export const IndicatorDestinationUnconfirmedMobile: Story = {
 }
 
 export const IndicatorScheduledWithListingMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で発表予定と公式一覧へのリンクを表示します。',
   ...mobileCalendarViewport,
   args: {
@@ -589,6 +597,7 @@ export const IndicatorYearDocumentDesktop: Story = {
 }
 
 export const IndicatorUnknownPeriodTypeMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で未知の期間種別を表示せず対象日のみを示します。',
   ...mobileCalendarViewport,
   args: {
@@ -660,6 +669,7 @@ export const IndicatorScheduledDesktop: Story = {
 }
 
 export const CentralBankFirstDayMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で公式日程へ進む会合初日を表示します。',
   ...mobileCentralBankViewport,
   args: {
@@ -689,6 +699,7 @@ export const CentralBankFirstDayDesktop: Story = {
 }
 
 export const CentralBankFirstDayUnconfirmedMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で遷移先未確認の会合初日を非リンクで表示します。',
   ...mobileCentralBankViewport,
   args: {
@@ -718,6 +729,7 @@ export const CentralBankFirstDayUnconfirmedDesktop: Story = {
 }
 
 export const CentralBankDecisionDocumentMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で決定日と個別資料へのリンクを表示します。',
   ...mobileCentralBankViewport,
   args: {
@@ -747,6 +759,7 @@ export const CentralBankDecisionDocumentDesktop: Story = {
 }
 
 export const CentralBankScheduledMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で公式日程へのリンクを表示します。',
   ...mobileCentralBankViewport,
   args: {
@@ -776,6 +789,7 @@ export const CentralBankScheduledDesktop: Story = {
 }
 
 export const CentralBankListingMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で個別資料未確認の公式一覧を表示します。',
   ...mobileCentralBankViewport,
   args: {
@@ -805,6 +819,7 @@ export const CentralBankListingDesktop: Story = {
 }
 
 export const CentralBankDestinationUnconfirmedMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で遷移先未確認の決定日を非リンクで表示します。',
   ...mobileCentralBankViewport,
   args: {
@@ -834,6 +849,7 @@ export const CentralBankDestinationUnconfirmedDesktop: Story = {
 }
 
 export const CentralBankTankanDocumentMobile: Story = {
+  tags: ['desktop-only'],
   name: '390px 幅で短観の個別資料と対象期間を表示します。',
   ...mobileCentralBankViewport,
   args: {

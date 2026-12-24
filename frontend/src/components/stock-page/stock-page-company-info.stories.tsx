@@ -58,6 +58,7 @@ export const CompanyOverview: Story = {
 }
 
 export const MobileOverview: Story = {
+  tags: ['desktop-only'],
   name: 'スマートフォンで企業情報を 2 列に表示する。',
   globals: { viewport: { value: 'mobileStock' } },
   parameters: {

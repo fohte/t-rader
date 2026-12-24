@@ -126,6 +126,7 @@ const SAMPLE = `phases:
 `
 
 export const FormView: Story = {
+  tags: ['desktop-only'],
   name: 'shows a populated multi-phase agent graph form.',
   args: {
     purpose: 'sample-purpose',
@@ -153,6 +154,7 @@ export const BrokenYaml: Story = {
 }
 
 export const SaveErrorOnPhase: Story = {
+  tags: ['desktop-only'],
   name: 'shows a save error attached to a specific phase.',
   args: {
     purpose: 'sample-purpose',
@@ -163,6 +165,7 @@ export const SaveErrorOnPhase: Story = {
 }
 
 export const Saving: Story = {
+  tags: ['desktop-only'],
   name: 'shows the graph editor while changes are being saved.',
   args: {
     purpose: 'sample-purpose',

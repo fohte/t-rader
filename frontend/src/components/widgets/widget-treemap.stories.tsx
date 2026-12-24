@@ -161,6 +161,7 @@ export const NarrowWidth: Story = {
 }
 
 export const MediumWidth: Story = {
+  tags: ['desktop-only'],
   name: '幅 600 px で分類名と値を並べて表示する。',
   render: (args) => (
     <div className="w-150">
@@ -170,6 +171,7 @@ export const MediumWidth: Story = {
 }
 
 export const WideWidth: Story = {
+  tags: ['desktop-only'],
   name: '幅 1120 px で全体の分類を表示する。',
   render: (args) => (
     <div className="w-280">

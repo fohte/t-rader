@@ -135,6 +135,7 @@ export const AllStatuses: Story = {
 }
 
 export const MobileSelection: Story = {
+  tags: ['desktop-only'],
   name: 'the selected annotation shows the mobile approval action.',
   globals: { viewport: { value: 'mobileAnnotations' } },
   parameters: {

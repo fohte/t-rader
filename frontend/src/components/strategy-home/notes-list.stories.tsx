@@ -464,6 +464,7 @@ export const LongKind: Story = {
 }
 
 export const MobileSelection: Story = {
+  tags: ['desktop-only'],
   name: 'keeps the selected approval action reachable on a phone screen.',
   globals: { viewport: { value: 'mobileReview' } },
   parameters: {

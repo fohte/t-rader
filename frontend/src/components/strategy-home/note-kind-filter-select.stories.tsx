@@ -71,6 +71,7 @@ export const Unregistered: Story = {
 }
 
 export const OptionsOpen: Story = {
+  tags: ['desktop-only'],
   name: 'shows available display names in the selector.',
   args: { value: undefined, defaultOpen: true },
 }

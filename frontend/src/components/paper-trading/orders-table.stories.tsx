@@ -80,6 +80,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const MixedOutcomes: Story = {
+  tags: ['desktop-only'],
   name: '約定・却下・未約定の注文と根拠ノートを表示する。',
 }
 

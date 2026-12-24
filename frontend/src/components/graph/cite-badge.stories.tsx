@@ -22,10 +22,12 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Closed: Story = {
+  tags: ['desktop-only'],
   name: 'shows the citation number before its source is opened.',
 }
 
 export const Open: Story = {
+  tags: ['desktop-only'],
   name: 'shows the source text while the citation popup is open.',
   args: { defaultOpen: true },
 }

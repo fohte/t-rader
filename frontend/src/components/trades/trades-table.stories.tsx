@@ -126,6 +126,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const WithStrategyColumn: Story = {
+  tags: ['desktop-only'],
   name: 'shows trades with strategy labels and note actions.',
   args: {
     trades,
@@ -137,6 +138,7 @@ export const WithStrategyColumn: Story = {
 }
 
 export const SingleStrategy: Story = {
+  tags: ['desktop-only'],
   name: 'shows one strategy’s trades without a strategy column.',
   args: {
     trades: trades.filter((t) => t.strategy_id === SWING_ID),
@@ -153,6 +155,7 @@ export const Empty: Story = {
 }
 
 export const StaticNoteCount: Story = {
+  tags: ['desktop-only'],
   name: 'shows note counts without trade-note management actions.',
   args: { trades, strategies, stocks, showStrategy: true },
 }

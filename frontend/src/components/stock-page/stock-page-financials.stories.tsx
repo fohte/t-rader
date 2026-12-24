@@ -103,10 +103,12 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const WithSummaries: Story = {
+  tags: ['desktop-only'],
   name: '決算短信の要約を開示日の新しい順で表示する。',
 }
 
 export const SelectedPeriodWithAllDisclosureCandidates: Story = {
+  tags: ['desktop-only'],
   name: '指定した期に一致する全開示を開示日と書類種別付きで表示します。',
   args: {
     summaries: periodSummaries,

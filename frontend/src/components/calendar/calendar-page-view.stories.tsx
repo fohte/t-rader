@@ -319,6 +319,7 @@ export const UsOtherEarningsExpandedWithSecFiling: Story = {
 }
 
 export const MobileOverseasEarningsExpanded: Story = {
+  tags: ['desktop-only'],
   name: '390 px 幅で海外決算の展開行と銘柄リンクを表示します。',
   args: {
     calendar: {
@@ -395,6 +396,7 @@ export const MobileOverseasEarningsExpanded: Story = {
 }
 
 export const MobileDomesticResultsExpanded: Story = {
+  tags: ['desktop-only'],
   name: '390 px 幅で対象期実績と参照資料の導線を表示します。',
   args: {
     calendar: {

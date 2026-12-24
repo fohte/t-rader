@@ -127,6 +127,7 @@ export const SearchButtonOnDesktop: Story = {
 }
 
 export const SearchButtonOnMobile: Story = {
+  tags: ['desktop-only'],
   name: 'shows only the search icon in the mobile header.',
   args: { open: false },
   globals: { viewport: { value: 'quickSwitcherMobile' } },
@@ -147,6 +148,7 @@ export const SearchButtonOnMobile: Story = {
 }
 
 export const SearchPaletteOnMobile: Story = {
+  tags: ['desktop-only'],
   name: 'shows the open search palette without a footer on mobile.',
   globals: { viewport: { value: 'quickSwitcherMobile' } },
   parameters: {

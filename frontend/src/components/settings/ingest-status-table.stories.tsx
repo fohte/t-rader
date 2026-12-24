@@ -46,11 +46,13 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
+  tags: ['desktop-only'],
   name: 'shows recent ingest runs and their data dates.',
   args: { jobs },
 }
 
 export const Running: Story = {
+  tags: ['desktop-only'],
   name: 'shows a job while its latest run is still running.',
   args: {
     jobs: [

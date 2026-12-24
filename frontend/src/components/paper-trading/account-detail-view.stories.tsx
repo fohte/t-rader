@@ -129,6 +129,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Overview: Story = {
+  tags: ['desktop-only'],
   name: '口座の成績・保有・注文をまとめて表示する。',
 }
 
