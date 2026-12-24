@@ -116,6 +116,7 @@ export const ContextWithoutLabel: Story = {
 }
 
 export const MobileViewport: Story = {
+  tags: ['desktop-only'],
   name: 'fills the phone viewport when the chat is open.',
   globals: { viewport: { value: 'mobileChat' } },
   parameters: {

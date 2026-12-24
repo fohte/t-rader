@@ -35,6 +35,7 @@ type Story = StoryObj<typeof meta>
 
 // 結果整理フェーズには step を渡さないので、常に「未着手」ノードとして描画される
 export const Running: Story = {
+  tags: ['desktop-only'],
   name: 'shows an active task with completed and running item checks.',
   render: () => (
     <Frame>
@@ -62,6 +63,7 @@ export const Running: Story = {
 }
 
 export const Completed: Story = {
+  tags: ['desktop-only'],
   name: 'shows a finished run with review results and generated notes.',
   render: () => (
     <Frame>
@@ -109,6 +111,7 @@ export const Completed: Story = {
 }
 
 export const CompletedWithNoEntries: Story = {
+  tags: ['desktop-only'],
   name: 'shows a completed phase when it has no entries.',
   render: () => (
     <Frame>
@@ -156,6 +159,7 @@ export const CompletedWithNoEntries: Story = {
 }
 
 export const WithFailure: Story = {
+  tags: ['desktop-only'],
   name: 'shows a failed item check alongside completed checks.',
   render: () => (
     <Frame>
@@ -186,6 +190,7 @@ export const WithFailure: Story = {
 }
 
 export const WithModelCallLimitReached: Story = {
+  tags: ['desktop-only'],
   name: 'shows the limit badge only on the step stopped at the model call limit.',
   render: () => (
     <Frame>
@@ -222,6 +227,7 @@ export const WithModelCallLimitReached: Story = {
 }
 
 export const Expanded: Story = {
+  tags: ['desktop-only'],
   name: 'the selected step shows its details.',
   render: () => (
     <Frame>
@@ -243,6 +249,7 @@ export const Expanded: Story = {
 }
 
 export const NoAgentGraph: Story = {
+  tags: ['desktop-only'],
   name: 'shows no execution steps when no agent graph is configured.',
   render: () => (
     <Frame>

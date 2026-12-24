@@ -29,6 +29,7 @@ export default meta
 type Story = StoryObj<NonNullable<Parameters<typeof StrategySwitcher>[0]>>
 
 export const MobileMenuOpen: Story = {
+  tags: ['desktop-only'],
   name: 'shows the strategy links in the open mobile switcher.',
   globals: { viewport: { value: 'strategySwitcherMobile' } },
   parameters: {

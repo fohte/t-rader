@@ -55,7 +55,9 @@ pre-commit:
       run: mise x actionlint -- actionlint {staged_files}
 
     betterleaks:
-      run: mise x betterleaks -- betterleaks git --pre-commit --redact --staged --verbose
+      # `mise x betterleaks` does not match the `github:betterleaks/betterleaks`
+      # pin and installs the latest release instead.
+      run: mise x -- betterleaks git --pre-commit --redact --staged --verbose
 
     copier-src-path:
       glob: '.copier-answers.yml'
@@ -97,6 +99,9 @@ pre-commit:
       stage_fixed: true
 
     cargo-clippy:
+      # CI の cargo-clippy job がこの command を呼ぶ。compile が重いのでローカルの commit では実行しない
+      skip:
+        - run: test "$CI" != "true"
       glob: '*.rs'
       root: 'backend/'
       run: cargo clippy --all-targets -- -D warnings

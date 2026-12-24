@@ -74,6 +74,7 @@ export const Running: Story = {
 }
 
 export const Completed: Story = {
+  tags: ['desktop-only'],
   name: 'shows a completed task with links to its notes.',
   render: () => (
     <RouterProvider

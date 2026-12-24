@@ -251,6 +251,7 @@ export const LinksWithoutHover: Story = {
 }
 
 export const LinksOnMobile: Story = {
+  tags: ['desktop-only'],
   name: 'shows links without hovering on a narrow screen.',
   args: { ...LinksWithoutHover.args },
   globals: { viewport: { value: 'mobileNoteLinks' } },

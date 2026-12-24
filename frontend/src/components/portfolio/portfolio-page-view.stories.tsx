@@ -117,6 +117,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Overview: Story = {
+  tags: ['desktop-only'],
   name: 'shows portfolio value, history, holdings, and allocation.',
 }
 

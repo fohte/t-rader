@@ -62,6 +62,7 @@ export const StrategyHome: Story = {
 }
 
 export const StrategyHomeMobileViewport: Story = {
+  tags: ['desktop-only'],
   name: 'shows the arrow-only strategy back link on a phone viewport.',
   globals: { viewport: { value: 'mobileStrategyHeader' } },
   parameters: {

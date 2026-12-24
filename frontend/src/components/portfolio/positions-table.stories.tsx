@@ -53,6 +53,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Default: Story = {
+  tags: ['desktop-only'],
   name: 'shows market values and unrealized returns in descending value order.',
   args: {
     stocks,
@@ -83,6 +84,7 @@ export const Default: Story = {
 }
 
 export const MissingMarketValue: Story = {
+  tags: ['desktop-only'],
   name: 'shows a dash when a holding has no observed market price.',
   args: {
     stocks,
@@ -113,6 +115,7 @@ export const MissingMarketValue: Story = {
 }
 
 export const CostBasisOnly: Story = {
+  tags: ['desktop-only'],
   name: 'shows the cost basis columns without market value data.',
   args: {
     stocks,

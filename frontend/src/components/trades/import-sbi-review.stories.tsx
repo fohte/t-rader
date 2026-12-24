@@ -74,5 +74,6 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const StrategyMenuOpen: Story = {
+  tags: ['desktop-only'],
   name: 'shows the import review with the strategy menu open.',
 }

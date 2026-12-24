@@ -11,6 +11,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const Available: Story = {
+  tags: ['desktop-only'],
   name: 'the row is available for selection.',
   render: () => (
     <ul className="w-96 border border-border">
@@ -27,6 +28,7 @@ export const Available: Story = {
 }
 
 export const Selected: Story = {
+  tags: ['desktop-only'],
   name: 'the row marks the selected item.',
   render: () => (
     <ul className="w-96 border border-border">
@@ -43,6 +45,7 @@ export const Selected: Story = {
 }
 
 export const WithToggle: Story = {
+  tags: ['desktop-only'],
   name: 'the row includes an independent toggle.',
   render: () => (
     <ul className="w-96 border border-border">

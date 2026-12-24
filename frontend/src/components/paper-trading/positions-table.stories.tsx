@@ -40,6 +40,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const WithPositions: Story = {
+  tags: ['desktop-only'],
   name: '保有銘柄の取得単価と含み損益を表示する。',
 }
 

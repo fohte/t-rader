@@ -4,7 +4,10 @@ import { fileURLToPath } from 'node:url'
 import { createStorybookProject } from '@fohte/storybook-addon/vitest-plugin'
 import { defineConfig, mergeConfig } from 'vitest/config'
 
-import { SCREENSHOT_VIEWPORT } from './.storybook/screenshot-viewport'
+import {
+  DESKTOP_VIEWPORT,
+  MOBILE_VIEWPORT,
+} from './.storybook/screenshot-viewport'
 import viteConfig from './vite.config'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -14,13 +17,32 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 // 撮影用の project は独立した config ファイルに分離している
 export default mergeConfig(
   viteConfig,
-  defineConfig(
-    createStorybookProject({
-      name: 'storybook-screenshot-frontend',
-      rootDir: dirname,
-      viewport: SCREENSHOT_VIEWPORT,
-      screenshotsSubdir: 'desktop',
-      setupFiles: ['./.storybook/vitest.setup.screenshot.ts'],
-    }),
-  ),
+  defineConfig({
+    test: {
+      projects: [
+        {
+          extends: true,
+          ...createStorybookProject({
+            name: 'storybook-screenshot-frontend',
+            rootDir: dirname,
+            viewport: DESKTOP_VIEWPORT,
+            screenshotsSubdir: 'desktop',
+            setupFiles: ['./.storybook/vitest.setup.screenshot.ts'],
+            excludeTags: ['mobile-only'],
+          }),
+        },
+        {
+          extends: true,
+          ...createStorybookProject({
+            name: 'storybook-screenshot-frontend-mobile',
+            rootDir: dirname,
+            viewport: MOBILE_VIEWPORT,
+            screenshotsSubdir: 'mobile',
+            setupFiles: ['./.storybook/vitest.setup.screenshot.ts'],
+            excludeTags: ['desktop-only'],
+          }),
+        },
+      ],
+    },
+  }),
 )

@@ -132,6 +132,7 @@ export const OneColumn: Story = {
 }
 
 export const TwoColumns: Story = {
+  tags: ['desktop-only'],
   name: 'compares note versions in two columns.',
   args: { mode: 'two-column' },
 }

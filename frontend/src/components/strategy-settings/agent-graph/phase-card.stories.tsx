@@ -88,6 +88,7 @@ function renderPhase(args: Story['args']) {
 }
 
 export const Default: Story = {
+  tags: ['desktop-only'],
   name: 'shows a phase card with its model and prompt fields.',
   args: {
     index: 0,
@@ -104,6 +105,7 @@ export const Default: Story = {
 }
 
 export const ForEach: Story = {
+  tags: ['desktop-only'],
   name: 'shows a phase card that runs for each item from an earlier phase.',
   args: {
     index: 1,
@@ -121,6 +123,7 @@ export const ForEach: Story = {
 }
 
 export const WithError: Story = {
+  tags: ['desktop-only'],
   name: 'shows a phase card with a validation error.',
   args: {
     index: 0,
@@ -138,6 +141,7 @@ export const WithError: Story = {
 }
 
 export const ModelUnset: Story = {
+  tags: ['desktop-only'],
   name: 'shows a phase card without a selected model.',
   args: {
     index: 0,
@@ -154,6 +158,7 @@ export const ModelUnset: Story = {
 }
 
 export const Operation: Story = {
+  tags: ['desktop-only'],
   name: 'shows a saved-code operation with its input bindings.',
   args: {
     index: 0,

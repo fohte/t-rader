@@ -78,6 +78,7 @@ export const Empty: Story = {
 }
 
 export const Feeds: Story = {
+  tags: ['desktop-only'],
   name: 'shows enabled and disabled feeds with their available actions.',
   args: {
     feeds: exampleFeeds,

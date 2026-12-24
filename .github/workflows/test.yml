@@ -19,6 +19,9 @@ env:
 jobs:
   test:
     needs: detect-changes
+    # The commit that adds bootstrap.yml has no lockfiles yet; the Bootstrap
+    # workflow commits them, and that push runs these jobs instead.
+    if: "!contains(github.event.head_commit.added, '.github/workflows/bootstrap.yml')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -37,7 +40,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Check if current commit is auto-format by bot
         id: check-auto-format
@@ -64,12 +67,25 @@ jobs:
             echo "has_backend=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Without a base, changed-files compares a new branch against HEAD^ only,
+      # so changes from its earlier commits go undetected.
+      - name: Find where this branch left the default branch
+        id: branch-base
+        if: github.ref_name != github.event.repository.default_branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          sha=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check for database documentation changes
         id: db-doc-changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: |
             backend/migration/**
+            backend/migrations/**
             agent/drizzle/**
             **/.tbls.yml
             scripts/db-*
@@ -116,7 +132,9 @@ jobs:
 
       - name: Get pnpm store directory
         id: pnpm-store
-        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+        run: |
+          store_path=$(pnpm store path)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -211,11 +229,9 @@ jobs:
         working-directory: terraform-provider
         run: go build ./...
 
-      # Formatters configured with `stage_fixed: true` run `git add` after formatting,
-      # which stages the changes.
-      # commit-action uses `git ls-files --modified` which only detects unstaged changes.
-      # https://github.com/suzuki-shunsuke/commit-action/blob/87b297f0ce551411b43d1880f4fb3cbc60381055/action.yaml#L57
-      # We need to unstage the changes so commit-action can detect them.
+      # commit-action lists only unstaged files (`git ls-files --modified --others`),
+      # so unstage everything earlier steps staged, including new files.
+      # https://github.com/suzuki-shunsuke/commit-action/blob/06e3b49d4706498d325d29bd85adc82ecf2f5d8f/src/run.ts#L186-L188
       - name: Unstage changes for commit-action
         run: git restore --staged .
 
@@ -293,6 +309,7 @@ jobs:
         run: go test ./...
 
   detect-changes:
+    if: "!contains(github.event.head_commit.added, '.github/workflows/bootstrap.yml')"
     runs-on: ubuntu-slim
     timeout-minutes: 30
     outputs:
@@ -305,42 +322,59 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
+
+      # Without a base, changed-files compares a new branch against HEAD^ only,
+      # so changes from its earlier commits go undetected.
+      - name: Find where this branch left the default branch
+        id: branch-base
+        if: github.ref_name != github.event.repository.default_branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          sha=$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check for frontend changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: changes-frontend
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: frontend/**
 
       - name: Check for backend changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: changes-backend
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: backend/**
 
       - name: Check for agent changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: changes-agent
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: agent/**
 
       - name: Check for workflow changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: changes-workflow
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: .github/workflows/test.yml
 
       - name: Check for mise config changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: changes-mise
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: .mise.toml
 
       - name: Check for Terraform provider changes
         uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         id: changes-terraform-provider
         with:
+          base_sha: ${{ steps.branch-base.outputs.sha }}
           files: |
             terraform-provider/**
             backend/openapi.json
@@ -429,7 +463,9 @@ jobs:
 
       - name: Get pnpm store directory
         id: pnpm-store
-        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+        run: |
+          store_path=$(pnpm store path)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -462,12 +498,20 @@ jobs:
       - name: Install Playwright chromium
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: frontend
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
 
       - name: Install Playwright system dependencies
-        if: steps.playwright-cache.outputs.cache-hit == 'true'
         working-directory: frontend
-        run: pnpm exec playwright install-deps chromium
+        # A throttled apt mirror keeps sending bytes, so apt's own timeouts never
+        # fire. Each attempt reconnects and keeps the packages already downloaded.
+        run: |
+          for attempt in 1 2 3; do
+            timeout --kill-after=30s 3m pnpm exec playwright install-deps chromium && exit 0
+            echo "::warning::playwright install-deps attempt $attempt failed with status $?"
+            # `timeout` cannot signal the root-owned apt-get, which would keep the apt locks.
+            sudo pkill -x apt-get || true
+          done
+          exit 1
 
       # playwright install-deps は Chromium 実行に必要な OS 共有ライブラリのみを入れ、
       # 日本語などの CJK フォントは対象外。未インストールのままだと headless Chromium が
@@ -984,7 +1028,9 @@ jobs:
 
       - name: Get pnpm store directory
         id: pnpm-store
-        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+        run: |
+          store_path=$(pnpm store path)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1052,6 +1098,7 @@ jobs:
       - run: exit 1
 
   knip:
+    if: "!contains(github.event.head_commit.added, '.github/workflows/bootstrap.yml')"
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -1070,7 +1117,9 @@ jobs:
 
       - name: Get pnpm store directory
         id: pnpm-store
-        run: echo "path=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+        run: |
+          store_path=$(pnpm store path)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
 
       - name: Cache pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

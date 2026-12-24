@@ -68,6 +68,7 @@ export const Results: Story = {
 }
 
 export const AgentRequest: Story = {
+  tags: ['desktop-only'],
   name: '結果見出しから現在の条件でエージェントに依頼できます。',
   args: { ...args, onAskAgent: () => {} },
 }

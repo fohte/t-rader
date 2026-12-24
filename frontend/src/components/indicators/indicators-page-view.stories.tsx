@@ -69,6 +69,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const ExistingIndicator: Story = {
+  tags: ['desktop-only'],
   name: 'the selected indicator tab shows its editor.',
 }
 

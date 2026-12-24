@@ -105,40 +105,48 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const DailyChart: Story = {
+  tags: ['desktop-only'],
   name: '銘柄名から銘柄ページへ戻れる全画面チャートを表示する。',
 }
 
 export const WithLowerPaneIndicators: Story = {
+  tags: ['desktop-only'],
   name: 'RSI と MACD の下段を追加した全画面チャートを表示する。',
   args: { bars: lowerPaneIndicatorBars, chartIndicators: lowerPaneIndicators },
 }
 
 export const Loading: Story = {
+  tags: ['desktop-only'],
   name: 'チャートデータの読み込み中を表示する。',
   args: { isLoading: true },
 }
 
 export const Error: Story = {
+  tags: ['desktop-only'],
   name: 'チャートデータの取得に失敗した状態を表示する。',
   args: { hasError: true },
 }
 
 export const MarketDepthOpen: Story = {
+  tags: ['desktop-only'],
   name: '板情報・歩み値パネルを開いた状態を表示する。',
   args: { isMarketDepthOpen: true },
 }
 
 export const DrawingHorizontalLine: Story = {
+  tags: ['desktop-only'],
   name: '水平線ツールを選び、チャート上のクリックを待つ。',
   args: { horizontalLineDrawingEnabled: true },
 }
 
 export const DrawingTrendLine: Story = {
+  tags: ['desktop-only'],
   name: 'トレンドラインツールを選び、2 点の配置を待つ。',
   args: { trendLineDrawingEnabled: true },
 }
 
 export const PreviewingTrendLine: Story = {
+  tags: ['desktop-only'],
   name: '始点を置き、カーソル位置までの線を確認する。',
   args: {
     trendLineDrawingEnabled: true,
@@ -154,6 +162,7 @@ export const PreviewingTrendLine: Story = {
 }
 
 export const EditingHorizontalLine: Story = {
+  tags: ['desktop-only'],
   name: '置いた水平線の種別キーとメモを入力する。',
   args: {
     annotations: [
@@ -177,6 +186,7 @@ export const EditingHorizontalLine: Story = {
 }
 
 export const EditingTrendLine: Story = {
+  tags: ['desktop-only'],
   name: '置いたトレンドラインの種別キーとメモを入力する。',
   args: {
     pendingTrendLine: {

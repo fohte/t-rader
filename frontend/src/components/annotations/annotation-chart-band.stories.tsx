@@ -33,15 +33,18 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 export const WithNearbyAnnotations: Story = {
+  tags: ['desktop-only'],
   name: 'shows nearby annotations as a selected count.',
 }
 
 export const WithoutSelection: Story = {
+  tags: ['desktop-only'],
   name: 'shows the annotation band before an annotation is selected.',
   args: { selectedAnnotationId: null },
 }
 
 export const WithPeriodAnnotation: Story = {
+  tags: ['desktop-only'],
   name: 'shows a selectable bar for one annotation period.',
   args: {
     markers: [],
@@ -51,6 +54,7 @@ export const WithPeriodAnnotation: Story = {
 }
 
 export const OverlappingTargets: Story = {
+  tags: ['desktop-only'],
   name: 'groups overlapping periods and keeps a point independently selectable.',
   args: {
     markers: [{ id: 'annotation-point', x: 220 }],

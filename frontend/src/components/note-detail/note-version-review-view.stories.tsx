@@ -82,6 +82,7 @@ export const WarningDispositionNeedsConfirmation: Story = {
 }
 
 export const MobileDecisionActions: Story = {
+  tags: ['desktop-only'],
   name: 'pins the decision actions to the bottom on a narrow screen.',
   args: { pinDecisionActionsOnMobile: true },
   globals: { viewport: { value: 'mobileNoteVersionReview' } },
