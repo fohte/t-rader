@@ -85,6 +85,7 @@ export const CurrentValuationFallback: Story = {
 }
 
 export const ForecastValuation: Story = {
+  tags: ['desktop-only'],
   name: '予想の PER と ROE を区別して表示する。',
   args: {
     valuation: { ...valuation, fwd_roe: 0.11 },

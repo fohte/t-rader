@@ -180,16 +180,19 @@ export const MobileFilters: Story = {
 }
 
 export const SectorOptionsLoading: Story = {
+  tags: ['desktop-only'],
   name: '業種の候補を読み込んでいます。',
   args: { ...args, sectorOptions: [], sectorOptionsPending: true },
 }
 
 export const SectorOptionsError: Story = {
+  tags: ['desktop-only'],
   name: '業種の候補を取得できない状態を表示します。',
   args: { ...args, sectorOptions: [], sectorOptionsError: true },
 }
 
 export const NoSectorOptions: Story = {
+  tags: ['desktop-only'],
   name: '業種の候補がない状態を表示します。',
   args: { ...args, sectorOptions: [] },
 }
@@ -214,6 +217,7 @@ export const MobileAgentRequest: Story = {
 }
 
 export const NoSavedScreens: Story = {
+  tags: ['desktop-only'],
   name: '保存した条件がない状態で条件の保存を案内します。',
   args: { ...args, savedScreens: [] },
 }
