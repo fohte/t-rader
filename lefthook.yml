@@ -98,6 +98,14 @@ pre-commit:
       run: cargo fmt
       stage_fixed: true
 
+    cargo-clippy:
+      # CI の cargo-clippy job がこの command を呼ぶ。compile が重いのでローカルの commit では実行しない
+      skip:
+        - run: test "$CI" != "true"
+      glob: '*.rs'
+      root: 'backend/'
+      run: cargo clippy --all-targets -- -D warnings
+
     go-fmt:
       glob: '*.go'
       root: 'terraform-provider/'

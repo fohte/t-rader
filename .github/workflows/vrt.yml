@@ -76,24 +76,13 @@ jobs:
           restore-keys: ${{ runner.os }}-pnpm-store-
 
       - run: pnpm install --filter "frontend..." --frozen-lockfile
-<<<<<<< before updating
-      
-      # `project` must match createStorybookProject()'s `name` in
-      # vitest.screenshot.config.ts, and be unique per vrt_pkgs entry.
-      # vrt-capture includes it in artifact names, so duplicates collide.
-||||||| last update
-      
-      # project must match the `name` passed to createStorybookProject() in
-      # vitest.screenshot.config.ts, and stay unique across every vrt_pkgs
-      # entry -- vrt-capture's upload-artifact step names the artifact
-      # `vrt-screenshots-<project>-<shard>`, and a workflow run can't upload
-      # two artifacts with the same name.
-=======
->>>>>>> after updating
 
       - name: Create screenshots directory for empty viewport projects
         run: mkdir -p "frontend/__screenshots__"
 
+      # `project` must match createStorybookProject()'s `name` in
+      # vitest.screenshot.config.ts, and be unique per vrt_pkgs entry.
+      # vrt-capture includes it in artifact names, so duplicates collide.
       - uses: fohte/storybook-vrt-workflows/vrt-capture@39639ff752f7fc8b2e2ae4be350e3e6c67435ba9 # v0.2.4
         with:
           project: ${{ matrix.project }}
@@ -111,21 +100,9 @@ jobs:
       contents: read
       pull-requests: write
       statuses: write
-<<<<<<< before updating
-          # Serializes overlapping runs for the same ref to avoid racing on the
-          # shared R2 baseline/actual key.
-          # Concurrent main pushes could race on `baseline/actual/` during diffing.
-||||||| last update
-          # Overlapping runs for the same ref would otherwise race to publish to
-          # the same R2 key at once -- most importantly two main pushes racing to
-          # update the single `baseline/actual/` key, where each run's diff was
-          # computed against a baseline the other run is concurrently mutating.
-=======
-          # Overlapping runs for the same ref would otherwise race to publish to
-          # the same R2 key at once -- most importantly two default branch pushes racing to
-          # update the single `baseline/actual/` key, where each run's diff was
-          # computed against a baseline the other run is concurrently mutating.
->>>>>>> after updating
+    # Serializes overlapping runs for the same ref to avoid racing on the
+    # shared R2 baseline/actual key.
+    # Concurrent main pushes could race on `baseline/actual/` during diffing.
     concurrency:
       group: vrt-report-frontend-${{ (github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && 'push' || 'pr' }}-${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || github.ref_name }}
       cancel-in-progress: false
