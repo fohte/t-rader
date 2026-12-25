@@ -1,8 +1,7 @@
 name: Cleanup PR caches
 
 on:
-  # fork PR でも cache を削除できるようにし、PR のコードは取得しない。
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions:
