@@ -38,7 +38,7 @@
     "echarts": "6.1.0",
     "lightweight-charts": "5.2.1",
     "lucide-react": "0.577.0",
-    "mdast-util-find-and-replace": "3.0.2",
+    "mdast-util-find-and-replace": "3.0.5",
     "monaco-editor": "0.56.0",
     "neverthrow": "8.2.0",
     "openapi-fetch": "0.17.0",
