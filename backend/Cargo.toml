@@ -50,7 +50,7 @@ rate-limit = { path = "crates/libs/rate-limit" }
 cron = "=0.17.0"
 axum-test = "=18.7.0"
 base64 = "=0.22.1"
-chrono = { version = "=0.4.45", default-features = false }
+chrono = { version = "=0.4.46", default-features = false }
 chrono-tz = "=0.10.4"
 calamine = { version = "=0.36.1", features = ["chrono"] }
 clap = "=4.5.60"
