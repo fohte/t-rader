@@ -79,7 +79,7 @@ rust_decimal = "=1.40.0"
 sea-orm = "=2.0.4"
 sea-orm-migration = "=2.0.4"
 serde = "=1.0.230"
-serde_json = { version = "=1.0.151", features = ["arbitrary_precision"] }
+serde_json = { version = "=1.0.157", features = ["arbitrary_precision"] }
 serde_yaml_ng = "=0.10.0"
 sha2 = "=0.11.1"
 sqlx = "=0.9.0"
