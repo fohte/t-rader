@@ -65,7 +65,7 @@ jpholiday = "=0.2.1"
 jsonschema = { version = "=0.46.9", default-features = false }
 percent-encoding = "=2.3.2"
 pdf-extract = "=0.12.1"
-pulldown-cmark = "=0.13.4"
+pulldown-cmark = "=0.13.6"
 prettyplease = "=0.2.37"
 progenitor = { version = "=0.14.0", default-features = false }
 progenitor-client = "=0.14.0"
