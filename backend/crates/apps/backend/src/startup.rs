@@ -38,6 +38,24 @@ impl From<DbErr> for StartupError {
     }
 }
 
+pub(super) fn redact_database_url(error: StartupError, database_url: Option<&str>) -> StartupError {
+    let Some(database_url) = database_url.filter(|value| !value.is_empty()) else {
+        return error;
+    };
+
+    match error {
+        StartupError::Internal(message) => {
+            StartupError::Internal(message.replace(database_url, "[REDACTED]"))
+        }
+        StartupError::Config(message) => {
+            StartupError::Config(message.replace(database_url, "[REDACTED]"))
+        }
+        StartupError::Runtime(message) => {
+            StartupError::Runtime(message.replace(database_url, "[REDACTED]"))
+        }
+    }
+}
+
 fn parse_jquants_plan(value: Option<String>) -> Result<JQuantsPlan, StartupError> {
     let value = value.filter(|value| !value.is_empty()).ok_or_else(|| {
         StartupError::Config(
@@ -309,6 +327,20 @@ mod tests {
         assert_eq!(
             StartupError::from(DbErr::Custom("database unavailable".into())).to_string(),
             "internal error: Custom Error: database unavailable",
+        );
+    }
+
+    #[test]
+    fn startup_error_redacts_database_url() {
+        let database_url =
+            "postgres://synthetic-user:synthetic-password/segment@db.invalid/synthetic-database";
+        let error = StartupError::from(DbErr::Custom(format!(
+            "connection failed for {database_url}"
+        )));
+
+        assert_eq!(
+            redact_database_url(error, Some(database_url)).to_string(),
+            "internal error: Custom Error: connection failed for [REDACTED]",
         );
     }
 

@@ -14,13 +14,13 @@ where
     W: for<'writer> tracing_subscriber::fmt::MakeWriter<'writer> + Send + Sync + 'static,
 {
     tracing_subscriber::registry()
+        .with(filter)
         .with(fohte_service_kit::sentry::layer())
         .with(
             tracing_subscriber::fmt::layer()
                 // Loki の logfmt parser は ANSI escape 付きの field key を解析できない。
                 .with_ansi(false)
-                .with_writer(writer)
-                .with_filter(filter),
+                .with_writer(writer),
         )
 }
 

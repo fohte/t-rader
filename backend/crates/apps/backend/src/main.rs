@@ -53,7 +53,8 @@ use startup::{
     NewsAndCentralBankSources, StartupError, alpaca_us_stock_bar_source_from_env,
     cron_trigger_timer_enabled_from_env, eoddata_kospi_source_from_env,
     initialize_macro_reference_pipeline, initialize_news_and_central_bank_sources,
-    jquants_config_from_env, required_redis_url, sec_client, tavily_credit_budget_config_from_env,
+    jquants_config_from_env, redact_database_url, required_redis_url, sec_client,
+    tavily_credit_budget_config_from_env,
 };
 
 const TAVILY_CREDIT_BUDGET_BOOTSTRAP_JOB: &str = "tavily_credit_budget_bootstrap";
@@ -71,7 +72,8 @@ fn main() -> Result<(), StartupError> {
         build_subscriber(log_filter, std::io::stdout).init();
     }
 
-    let result = execute(cli);
+    let database_url = std::env::var("DATABASE_URL").ok();
+    let result = execute(cli).map_err(|error| redact_database_url(error, database_url.as_deref()));
     if let Err(error) = &result {
         report_main_error(error);
     }

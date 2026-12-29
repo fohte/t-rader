@@ -11,6 +11,10 @@ use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 const CHILD_MODE_ENV: &str = "T_RADER_SENTRY_TEST_MODE";
 const TEST_ENVIRONMENT: &str = "synthetic-test";
+const MALFORMED_DATABASE_URL: &str =
+    "postgres://synthetic-user:synthetic-password/segment@127.0.0.1:5432/synthetic-database";
+const REDACTED_DATABASE_ERROR: &str =
+    "internal error: Connection Error: The connection string '[REDACTED]' cannot be parsed.";
 
 #[test]
 fn sentry_child_entrypoint() -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -63,7 +67,6 @@ async fn sends_main_failure_to_local_sentry_server() -> Result<(), Box<dyn Error
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_backend"))
         .arg("--run-job")
         .arg("synthetic-unknown-job")
-        .env("RUST_LOG", "off")
         .env("SENTRY_DSN", fake_dsn(&server))
         .env("SENTRY_ENVIRONMENT", TEST_ENVIRONMENT)
         .env_remove("SENTRY_RELEASE")
@@ -85,6 +88,125 @@ async fn sends_main_failure_to_local_sentry_server() -> Result<(), Box<dyn Error
         vec![expected_error_event(
             "backend exited with an error: configuration error: unknown job: synthetic-unknown-job",
             "configuration error: unknown job: synthetic-unknown-job",
+            "backend",
+        )],
+    );
+
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn sends_migration_failure_to_local_sentry_server() -> Result<(), Box<dyn Error + Send + Sync>>
+{
+    let Some(database_url) = test_database_url() else {
+        return Ok(());
+    };
+
+    let server = fake_sentry_server().await;
+    let output = run_backend(
+        &["--migrate-only"],
+        &database_url_with_missing_search_path(&database_url),
+        &fake_dsn(&server),
+    )
+    .await?;
+    let requests = server.received_requests().await.unwrap_or_default();
+    let log_prefix = "ERROR backend: backend exited with an error error=internal error: ";
+    let event_error_prefix = "internal error: ";
+    let actual = (
+        output.status.code(),
+        normalized_database_error_log_lines(&output.stdout, log_prefix)?,
+        request_paths(&requests)?,
+        events_with_database_error(
+            &requests,
+            "backend exited with an error: ",
+            event_error_prefix,
+        )?,
+    );
+    let expected = (
+        Some(1),
+        vec![format!("{log_prefix}<database error>")],
+        vec!["/api/1/envelope/".to_owned()],
+        vec![expected_error_event(
+            &format!("backend exited with an error: {event_error_prefix}<database error>"),
+            &format!("{event_error_prefix}<database error>"),
+            "backend",
+        )],
+    );
+
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn redacts_database_url_from_main_failure() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let server = fake_sentry_server().await;
+    let output = run_backend(
+        &["--migrate-only"],
+        MALFORMED_DATABASE_URL,
+        &fake_dsn(&server),
+    )
+    .await?;
+    let requests = server.received_requests().await.unwrap_or_default();
+    let actual = (
+        output.status.code(),
+        error_log_lines(&output.stdout)?,
+        String::from_utf8(output.stderr)?.contains(MALFORMED_DATABASE_URL),
+        request_paths(&requests)?,
+        events(&requests)?,
+    );
+    let expected = (
+        Some(1),
+        vec![format!(
+            "ERROR backend: backend exited with an error error={REDACTED_DATABASE_ERROR}"
+        )],
+        false,
+        vec!["/api/1/envelope/".to_owned()],
+        vec![expected_error_event(
+            &format!("backend exited with an error: {REDACTED_DATABASE_ERROR}"),
+            REDACTED_DATABASE_ERROR,
+            "backend",
+        )],
+    );
+
+    assert_eq!(actual, expected);
+    Ok(())
+}
+
+#[tokio::test]
+async fn sends_run_job_failure_to_local_sentry_server() -> Result<(), Box<dyn Error + Send + Sync>>
+{
+    let Some(database_url) = test_database_url() else {
+        return Ok(());
+    };
+
+    let server = fake_sentry_server().await;
+    let output = run_backend(
+        &["--run-job", "us_stock_bars_ingest", "--skip-migration"],
+        &database_url_with_missing_search_path(&database_url),
+        &fake_dsn(&server),
+    )
+    .await?;
+    let requests = server.received_requests().await.unwrap_or_default();
+    let log_prefix = "ERROR backend: backend exited with an error error=configuration error: scheduled job 'us_stock_bars_ingest' failed: failed to recover interrupted ingest runs: ";
+    let event_error_prefix = "configuration error: scheduled job 'us_stock_bars_ingest' failed: failed to recover interrupted ingest runs: ";
+    let actual = (
+        output.status.code(),
+        normalized_database_error_log_lines(&output.stdout, log_prefix)?,
+        request_paths(&requests)?,
+        events_with_database_error(
+            &requests,
+            "backend exited with an error: ",
+            event_error_prefix,
+        )?,
+    );
+    let expected = (
+        Some(1),
+        vec![format!("{log_prefix}<database error>")],
+        vec!["/api/1/envelope/".to_owned()],
+        vec![expected_error_event(
+            &format!("backend exited with an error: {event_error_prefix}<database error>"),
+            &format!("{event_error_prefix}<database error>"),
             "backend",
         )],
     );
@@ -160,6 +282,81 @@ fn fake_dsn(server: &MockServer) -> String {
     server.uri().replacen("http://", "http://public@", 1) + "/1"
 }
 
+async fn run_backend(
+    args: &[&str],
+    database_url: &str,
+    dsn: &str,
+) -> Result<Output, Box<dyn Error + Send + Sync>> {
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_backend"));
+    command
+        .args(args)
+        .env("DATABASE_URL", database_url)
+        .env("RUST_LOG", "info,sqlx=warn")
+        .env("SENTRY_DSN", dsn)
+        .env("SENTRY_ENVIRONMENT", TEST_ENVIRONMENT)
+        .env_remove("SENTRY_RELEASE");
+
+    if args.contains(&"--run-job") {
+        command
+            .env("DATA_PROVIDER", "none")
+            .env("REDIS_URL", "redis://127.0.0.1:1/")
+            .env("TRADER_AGENT_API_URL", "disabled");
+        for key in [
+            "ALPACA_API_KEY_ID",
+            "ALPACA_API_SECRET_KEY",
+            "FRED_API_KEY",
+            "JQUANTS_API_KEY",
+            "JQUANTS_PLAN",
+            "SEC_USER_AGENT",
+        ] {
+            command.env_remove(key);
+        }
+    }
+
+    Ok(command.output().await?)
+}
+
+fn test_database_url() -> Option<String> {
+    std::env::var("TEST_DATABASE_URL")
+        .ok()
+        .filter(|url| !url.contains(":0/"))
+        .or_else(|| {
+            let database_url = std::env::var("DATABASE_URL").ok()?;
+            let database_name = database_url.rsplit('/').next()?.split('?').next()?;
+            database_name.ends_with("_test").then_some(database_url)
+        })
+}
+
+fn database_url_with_missing_search_path(database_url: &str) -> String {
+    let separator = if database_url.contains('?') { '&' } else { '?' };
+    format!("{database_url}{separator}options=-c%20search_path%3Dsynthetic_missing_schema")
+}
+
+fn error_log_lines(stdout: &[u8]) -> Result<Vec<String>, Box<dyn Error + Send + Sync>> {
+    Ok(std::str::from_utf8(stdout)?
+        .lines()
+        .filter_map(|line| {
+            line.find(" ERROR ")
+                .map(|index| line[index + 1..].to_owned())
+        })
+        .collect())
+}
+
+fn normalized_database_error_log_lines(
+    stdout: &[u8],
+    prefix: &str,
+) -> Result<Vec<String>, Box<dyn Error + Send + Sync>> {
+    Ok(error_log_lines(stdout)?
+        .into_iter()
+        .map(|line| {
+            line.strip_prefix(prefix)
+                .filter(|error| !error.is_empty())
+                .map(|_| format!("{prefix}<database error>"))
+                .unwrap_or(line)
+        })
+        .collect())
+}
+
 async fn run_child(mode: &str, dsn: &str) -> Result<Output, Box<dyn Error + Send + Sync>> {
     Ok(tokio::process::Command::new(std::env::current_exe()?)
         .arg("--exact")
@@ -187,6 +384,49 @@ fn events(requests: &[Request]) -> Result<Vec<Value>, Box<dyn Error + Send + Syn
             let body = std::str::from_utf8(&request.body)?;
             let event_json = body.lines().last().ok_or("Sentry envelope has no event")?;
             let mut event = serde_json::from_str(event_json)?;
+            normalize_json(&mut event, None);
+            Ok(event)
+        })
+        .collect()
+}
+
+fn events_with_database_error(
+    requests: &[Request],
+    message_prefix: &str,
+    error_prefix: &str,
+) -> Result<Vec<Value>, Box<dyn Error + Send + Sync>> {
+    requests
+        .iter()
+        .map(|request| {
+            let body = std::str::from_utf8(&request.body)?;
+            let event_json = body.lines().last().ok_or("Sentry envelope has no event")?;
+            let mut event = serde_json::from_str::<Value>(event_json)?;
+            let message = event["message"]
+                .as_str()
+                .ok_or("Sentry event has no message")?;
+            if let Some(error) = message.strip_prefix(message_prefix) {
+                if let Some(error) = error.strip_prefix(error_prefix) {
+                    if error.is_empty() {
+                        return Err("Sentry event has an empty database error".into());
+                    }
+                } else {
+                    return Err("Sentry event has an unexpected database error".into());
+                }
+                event["message"] = json!(format!("{message_prefix}{error_prefix}<database error>"));
+            } else {
+                return Err("Sentry event has an unexpected message".into());
+            }
+            let error = event["contexts"]["Rust Tracing Fields"]["error"]
+                .as_str()
+                .ok_or("Sentry event has no tracing error field")?;
+            let Some(database_error) = error.strip_prefix(error_prefix) else {
+                return Err("Sentry event has an unexpected tracing error".into());
+            };
+            if database_error.is_empty() {
+                return Err("Sentry event has an empty tracing database error".into());
+            }
+            event["contexts"]["Rust Tracing Fields"]["error"] =
+                json!(format!("{error_prefix}<database error>"));
             normalize_json(&mut event, None);
             Ok(event)
         })
