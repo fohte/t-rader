@@ -53,7 +53,7 @@ use startup::{
     NewsAndCentralBankSources, StartupError, alpaca_us_stock_bar_source_from_env,
     cron_trigger_timer_enabled_from_env, eoddata_kospi_source_from_env,
     initialize_macro_reference_pipeline, initialize_news_and_central_bank_sources,
-    jquants_config_from_env, required_redis_url, sec_client,
+    jquants_config_from_env, required_redis_url, sec_client, tavily_credit_budget_config_from_env,
 };
 
 const TAVILY_CREDIT_BUDGET_BOOTSTRAP_JOB: &str = "tavily_credit_budget_bootstrap";
@@ -67,37 +67,30 @@ fn main() -> Result<(), StartupError> {
 
     if cli.dump_openapi {
         build_subscriber(log_filter, std::io::sink).init();
-        let result = dump_openapi();
-        if let Err(error) = &result {
-            report_main_error(error);
-        }
-        drop(sentry_guard);
-        return result;
+    } else {
+        build_subscriber(log_filter, std::io::stdout).init();
     }
 
-    build_subscriber(log_filter, std::io::stdout).init();
-
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            let error =
-                StartupError::Runtime(format!("failed to initialize Tokio runtime: {error}"));
-            report_main_error(&error);
-            drop(sentry_guard);
-            return Err(error);
-        }
-    };
-
-    let result = runtime.block_on(run(cli));
+    let result = execute(cli);
     if let Err(error) = &result {
         report_main_error(error);
     }
-    drop(runtime);
     drop(sentry_guard);
     result
+}
+
+fn execute(cli: Cli) -> Result<(), StartupError> {
+    if cli.dump_openapi {
+        return dump_openapi();
+    }
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| {
+            StartupError::Runtime(format!("failed to initialize Tokio runtime: {error}"))
+        })?;
+    runtime.block_on(run(cli))
 }
 
 fn dump_openapi() -> Result<(), StartupError> {
@@ -157,7 +150,7 @@ async fn run(cli: Cli) -> Result<(), StartupError> {
     }
 
     if cli.run_job.as_deref() == Some(TAVILY_CREDIT_BUDGET_BOOTSTRAP_JOB) {
-        let config = http_app::tavily_credit_budget_config_from_env().ok_or_else(|| {
+        let config = tavily_credit_budget_config_from_env().ok_or_else(|| {
             StartupError::Config(
                 "TAVILY_CREDIT_ACCOUNT_ID and TAVILY_PAYGO_DISABLED=true are required".to_owned(),
             )
@@ -397,14 +390,17 @@ async fn run(cli: Cli) -> Result<(), StartupError> {
         None
     };
 
-    let app = http_app::build_router(
-        is_run_job,
-        strategy_task_reconcile,
-        agent_task_client,
-        daily_bar_source,
-        use_cases,
-        app_db,
-    )?;
+    let app = if is_run_job {
+        None
+    } else {
+        Some(http_app::build_router(
+            strategy_task_reconcile,
+            agent_task_client,
+            daily_bar_source,
+            use_cases,
+            app_db,
+        )?)
+    };
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let signal_tx = shutdown_tx.clone();

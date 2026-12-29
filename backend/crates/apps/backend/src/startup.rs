@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use core_application::bars::SharedUsStockBarSource;
+use core_application::tavily_credit_budget::TavilyCreditBudgetConfig;
 use gateway_alpaca::AlpacaClient;
 use gateway_jquants::JQuantsPlan;
 use gateway_sec::SecClient;
@@ -149,6 +150,24 @@ pub(super) fn cron_trigger_timer_enabled_from_env() -> Result<bool, StartupError
     }
 }
 
+pub(super) fn tavily_credit_budget_config_from_env() -> Option<TavilyCreditBudgetConfig> {
+    let account_id = std::env::var("TAVILY_CREDIT_ACCOUNT_ID").ok();
+    let paygo_disabled = std::env::var("TAVILY_PAYGO_DISABLED").ok();
+    tavily_credit_budget_config(account_id.as_deref(), paygo_disabled.as_deref())
+}
+
+fn tavily_credit_budget_config(
+    account_id: Option<&str>,
+    paygo_disabled: Option<&str>,
+) -> Option<TavilyCreditBudgetConfig> {
+    let paygo_disabled_confirmed = paygo_disabled == Some("true");
+    account_id
+        .filter(|value| !value.trim().is_empty())
+        .and_then(|account_id| {
+            TavilyCreditBudgetConfig::free_tier(account_id.to_owned(), paygo_disabled_confirmed)
+        })
+}
+
 fn parse_cron_trigger_timer_enabled(value: Option<String>) -> Result<bool, StartupError> {
     value
         .map(|value| {
@@ -246,6 +265,26 @@ mod tests {
             required_redis_url(value).map_err(|error| error.to_string()),
             expected.map(str::to_owned).map_err(str::to_owned),
         );
+    }
+
+    #[rstest]
+    #[case::missing(None, false)]
+    #[case::false_value(Some("false"), false)]
+    #[case::case_mismatch(Some("TRUE"), false)]
+    #[case::confirmed(Some("true"), true)]
+    fn tavily_credit_budget_requires_explicit_paygo_confirmation(
+        #[case] paygo_disabled: Option<&str>,
+        #[case] expected_enabled: bool,
+    ) {
+        assert_eq!(
+            tavily_credit_budget_config(Some("example-account"), paygo_disabled).is_some(),
+            expected_enabled,
+        );
+    }
+
+    #[test]
+    fn tavily_credit_budget_requires_an_account_id() {
+        assert_eq!(tavily_credit_budget_config(None, Some("true")), None,);
     }
 
     #[rstest]

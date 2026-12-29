@@ -17,6 +17,7 @@ where
         .with(fohte_service_kit::sentry::layer())
         .with(
             tracing_subscriber::fmt::layer()
+                // Loki の logfmt parser は ANSI escape 付きの field key を解析できない。
                 .with_ansi(false)
                 .with_writer(writer)
                 .with_filter(filter),

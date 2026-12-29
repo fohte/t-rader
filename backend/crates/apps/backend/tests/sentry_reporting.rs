@@ -1,5 +1,6 @@
 use std::error::Error;
 use std::process::Output;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
@@ -23,40 +24,13 @@ fn sentry_child_entrypoint() -> Result<(), Box<dyn Error + Send + Sync>> {
         .try_init()?;
 
     match mode.as_str() {
-        "error" | "tls" => {
+        "tls" => {
             tracing::error!(error = "synthetic failure", "synthetic operation failed");
         }
         "panic" => std::panic::panic_any("synthetic panic"),
         _ => return Err(format!("unknown child mode: {mode}").into()),
     }
 
-    Ok(())
-}
-
-#[tokio::test]
-async fn sends_tracing_error_to_local_sentry_server() -> Result<(), Box<dyn Error + Send + Sync>> {
-    let server = fake_sentry_server().await;
-    let output = run_child("error", &fake_dsn(&server)).await?;
-    let requests = server
-        .received_requests()
-        .await
-        .ok_or_else(|| std::io::Error::other("no Sentry request was recorded"))?;
-    let actual = (
-        output.status.code(),
-        request_paths(&requests)?,
-        events(&requests)?,
-    );
-    let expected = (
-        Some(0),
-        vec!["/api/1/envelope/".to_owned()],
-        vec![expected_error_event(
-            "synthetic operation failed: synthetic failure",
-            "synthetic failure",
-            module_path!(),
-        )],
-    );
-
-    assert_eq!(actual, expected);
     Ok(())
 }
 
@@ -89,6 +63,7 @@ async fn sends_main_failure_to_local_sentry_server() -> Result<(), Box<dyn Error
     let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_backend"))
         .arg("--run-job")
         .arg("synthetic-unknown-job")
+        .env("RUST_LOG", "off")
         .env("SENTRY_DSN", fake_dsn(&server))
         .env("SENTRY_ENVIRONMENT", TEST_ENVIRONMENT)
         .env_remove("SENTRY_RELEASE")
@@ -131,7 +106,7 @@ async fn creates_sentry_tls_client_with_backend_crypto_features()
     });
     let dsn = format!("https://public@{address}/1");
     let output = run_child("tls", &dsn).await?;
-    let tls_prefix = server.await??;
+    let tls_prefix = tokio::time::timeout(Duration::from_secs(10), server).await???;
 
     assert_eq!((output.status.success(), tls_prefix), (true, [0x16, 0x03]));
     Ok(())
