@@ -2,9 +2,6 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use backend::cli::Cli;
-use backend::{
-    build_agent_webhook_state, build_external_webhook_state, build_http_state, create_router,
-};
 use clap::Parser;
 use core_application::agent_task_client::{AgentTaskClient, SharedAgentTaskClient};
 use core_application::calendar::source::SharedCalendarEventSource;
@@ -13,8 +10,6 @@ use core_application::earnings_schedule_source::SharedEarningsScheduleSource;
 use core_application::equity_master_source::SharedEquityMasterSource;
 use core_application::financial_summary_source::SharedFinancialSummarySource;
 use core_application::indicator_observation_source::SharedIndicatorObservationSource;
-use core_application::kata_exec::{KataExecutor, SharedKataExecutor};
-use core_application::llm_client::SharedLlmClient;
 use core_application::margin_source::SharedMarginSource;
 use core_application::market_daily_bar_source::SharedMarketDailyBarSource;
 use core_application::news_aggregator::SharedNewsAggregator;
@@ -22,7 +17,6 @@ use core_application::sec_filing_source::SharedSecFilingSource;
 use core_application::shareholding_structure_source::SharedShareholdingStructureSource;
 use core_application::short_selling_source::SharedShortSellingSource;
 use core_application::strategy_task::StrategyTaskReconcileLockUseCases;
-use core_application::tavily_credit_budget::TavilyCreditBudgetConfig;
 use core_application::us_stock_master_source::SharedUsStockMasterSource;
 use core_application::valuation_source::SharedValuationSource;
 use core_application::web_search::SharedWebSearchClient;
@@ -31,10 +25,6 @@ use entrypoint_scheduler::SchedulerDependencies;
 use futures_util::future::BoxFuture;
 use gateway_alpha_vantage::AlphaVantageClient;
 use gateway_fred::FredClient;
-use gateway_ibkr::{IbkrClient, RATE_LIMIT_KEY_PREFIX};
-use gateway_jquants::JQuantsClient;
-use gateway_kata_exec::{HttpKataExecutor, KataExecutorConfig};
-use gateway_litellm::LiteLlmClient as LlmGatewayClient;
 use gateway_postgres::{
     DatabaseHandle, PostgresStrategyTaskReconcileLock, PostgresTriggerChangeListener,
     PostgresUsStockBarsWriteLock,
@@ -45,11 +35,12 @@ use gateway_t_rader_agent::{
 };
 use gateway_tavily::TavilyClient;
 use migration::{Migrator, MigratorTrait};
-use rate_limit::RateLimiter;
 use sea_orm::{ConnectOptions, Database};
 use tokio::sync::watch;
 use tracing_subscriber::util::SubscriberInitExt;
 
+mod data_provider;
+mod http_app;
 mod logging;
 mod runtime;
 mod signals;
@@ -67,9 +58,62 @@ use startup::{
 
 const TAVILY_CREDIT_BUDGET_BOOTSTRAP_JOB: &str = "tavily_credit_budget_bootstrap";
 
-#[tokio::main]
-async fn main() -> Result<(), StartupError> {
+fn main() -> Result<(), StartupError> {
     let cli = Cli::parse();
+    let sentry_guard = fohte_service_kit::sentry::init_from_env()
+        .map_err(|error| StartupError::Config(format!("failed to initialize Sentry: {error}")))?;
+    let log_filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| default_log_filter());
+
+    if cli.dump_openapi {
+        build_subscriber(log_filter, std::io::sink).init();
+        let result = dump_openapi();
+        if let Err(error) = &result {
+            report_main_error(error);
+        }
+        drop(sentry_guard);
+        return result;
+    }
+
+    build_subscriber(log_filter, std::io::stdout).init();
+
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            let error =
+                StartupError::Runtime(format!("failed to initialize Tokio runtime: {error}"));
+            report_main_error(&error);
+            drop(sentry_guard);
+            return Err(error);
+        }
+    };
+
+    let result = runtime.block_on(run(cli));
+    if let Err(error) = &result {
+        report_main_error(error);
+    }
+    drop(runtime);
+    drop(sentry_guard);
+    result
+}
+
+fn dump_openapi() -> Result<(), StartupError> {
+    let spec = backend::create_openapi_spec();
+    let json = spec.to_pretty_json().map_err(|error| {
+        StartupError::Config(format!("failed to serialize OpenAPI spec: {error}"))
+    })?;
+    println!("{json}");
+    Ok(())
+}
+
+fn report_main_error(error: &StartupError) {
+    tracing::error!(error = %error, "backend exited with an error");
+}
+
+async fn run(cli: Cli) -> Result<(), StartupError> {
     if let Some(job_name) = cli.run_job.as_deref()
         && job_name != TAVILY_CREDIT_BUDGET_BOOTSTRAP_JOB
         && !entrypoint_scheduler::is_supported_job(job_name)
@@ -77,20 +121,6 @@ async fn main() -> Result<(), StartupError> {
         return Err(StartupError::Config(format!("unknown job: {job_name}")));
     }
     let is_run_job = cli.run_job.is_some();
-
-    // --dump-openapi: OpenAPI スペックを JSON で標準出力に出力して終了する
-    if cli.dump_openapi {
-        let spec = backend::create_openapi_spec();
-        let json = spec
-            .to_pretty_json()
-            .map_err(|e| StartupError::Config(format!("failed to serialize OpenAPI spec: {e}")))?;
-        println!("{json}");
-        return Ok(());
-    }
-
-    let log_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| default_log_filter());
-    build_subscriber(log_filter, std::io::stdout).init();
 
     let jquants_config = if cli.migrate_only || cli.backfill_twse_indices {
         None
@@ -127,7 +157,7 @@ async fn main() -> Result<(), StartupError> {
     }
 
     if cli.run_job.as_deref() == Some(TAVILY_CREDIT_BUDGET_BOOTSTRAP_JOB) {
-        let config = tavily_credit_budget_config_from_env().ok_or_else(|| {
+        let config = http_app::tavily_credit_budget_config_from_env().ok_or_else(|| {
             StartupError::Config(
                 "TAVILY_CREDIT_ACCOUNT_ID and TAVILY_PAYGO_DISABLED=true are required".to_owned(),
             )
@@ -156,86 +186,10 @@ async fn main() -> Result<(), StartupError> {
     }
 
     let app_db = DatabaseHandle::from(db.clone());
-    let provider_kind = std::env::var("DATA_PROVIDER")
-        .ok()
-        .map(|s| s.to_lowercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "jquants".to_string());
-
-    let (daily_bar_source, jquants_ingest_client) = match provider_kind.as_str() {
-        "none" => {
-            tracing::info!("DATA_PROVIDER=none: 日足データの取得元を無効化して起動します");
-            (None, None)
-        }
-        "ibkr" => {
-            let base_url = std::env::var("IBKR_BASE_URL")
-                .ok()
-                .filter(|s| !s.is_empty());
-            let session_token = std::env::var("IBKR_SESSION_TOKEN")
-                .ok()
-                .filter(|s| !s.is_empty());
-            let exchange = std::env::var("IBKR_EXCHANGE")
-                .ok()
-                .filter(|s| !s.is_empty());
-            let rate_limiter =
-                RateLimiter::new(&redis_url, RATE_LIMIT_KEY_PREFIX).map_err(|e| {
-                    StartupError::Config(format!("failed to initialize IBKR rate limiter: {e}"))
-                })?;
-            let client = Arc::new(
-                IbkrClient::new(
-                    base_url,
-                    session_token,
-                    exchange,
-                    rate_limiter,
-                    std::time::Duration::from_secs(30),
-                )
-                .map_err(|e| {
-                    StartupError::Config(format!("failed to initialize IBKR client: {e}"))
-                })?,
-            );
-            tracing::info!("IBKR 日足データ取得元を初期化しました");
-            let source: SharedDailyBarSource = client;
-            (Some(source), None)
-        }
-        "jquants" => match jquants_config {
-            Some((api_key, plan)) => {
-                let request_client = Arc::new(
-                    JQuantsClient::new(
-                        &redis_url,
-                        api_key.clone(),
-                        plan,
-                        std::time::Duration::from_secs(30),
-                    )
-                    .map_err(|error| {
-                        StartupError::Config(format!(
-                            "failed to initialize J-Quants request client: {error}"
-                        ))
-                    })?,
-                );
-                // `Duration::ZERO` は quota 不足時に即時エラーになるため、取り込み側は最大値を渡す。
-                let ingest_client = Arc::new(
-                    JQuantsClient::new(&redis_url, api_key, plan, std::time::Duration::MAX)
-                        .map_err(|error| {
-                            StartupError::Config(format!(
-                                "failed to initialize J-Quants ingest client: {error}"
-                            ))
-                        })?,
-                );
-                tracing::info!("J-Quants 日足データ取得元を初期化しました");
-                let source: SharedDailyBarSource = request_client.clone();
-                (Some(source), Some(ingest_client))
-            }
-            _ => {
-                tracing::warn!("JQUANTS_API_KEY が未設定のため、日足データ取得元なしで起動します");
-                (None, None)
-            }
-        },
-        other => {
-            return Err(StartupError::Config(format!(
-                "unknown DATA_PROVIDER value: '{other}' (expected: jquants | ibkr | none)"
-            )));
-        }
-    };
+    let data_provider::DailyBarSources {
+        daily_bar_source,
+        jquants_ingest_client,
+    } = data_provider::build_daily_bar_sources(&redis_url, jquants_config)?;
 
     // t-rader-agent 内部 API client。戦略タスクの投入 / 状態照会を担う。
     let agent_task_client_config =
@@ -443,81 +397,14 @@ async fn main() -> Result<(), StartupError> {
         None
     };
 
-    let app = if !is_run_job {
-        // agent_task_client が disabled でも opt-out させない。空文字を webhook token の
-        // デフォルトにすると、通知ハンドラがヘッダ未設定時に空文字へフォールバックする実装と
-        // 合わさって空文字同士の一致で認証をすり抜けてしまう。
-        let agent_webhook_token = std::env::var("AGENT_WEBHOOK_TOKEN")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                StartupError::Config(
-                    "AGENT_WEBHOOK_TOKEN environment variable is not set".to_string(),
-                )
-            })?;
-
-        let kata_executor: Option<SharedKataExecutor> = match KataExecutorConfig::from_env() {
-            Some(config) => match HttpKataExecutor::new(config) {
-                Ok(executor) => {
-                    tracing::info!("kata executor initialized");
-                    let arc: Arc<dyn KataExecutor + Send + Sync> = Arc::new(executor);
-                    Some(arc)
-                }
-                Err(e) => {
-                    return Err(StartupError::Config(format!(
-                        "failed to initialize kata executor: {e}"
-                    )));
-                }
-            },
-            None => {
-                tracing::warn!(
-                    "KATA_EXEC_API_URL が未設定のため、kata executor を無効化して起動します"
-                );
-                None
-            }
-        };
-
-        let llm_gateway_client =
-            LlmGatewayClient::from_env().map(|client| Arc::new(client) as SharedLlmClient);
-        let tavily_client = TavilyClient::from_env();
-        let credential_generation = tavily_client
-            .as_ref()
-            .map(TavilyClient::credential_generation);
-        let web_search_client =
-            tavily_client.map(|client| Arc::new(client) as SharedWebSearchClient);
-        let tavily_credit_budget_config = tavily_credit_budget_config_from_env();
-        if tavily_credit_budget_config.is_none() {
-            tracing::warn!(
-                "TAVILY_CREDIT_ACCOUNT_ID または TAVILY_PAYGO_DISABLED が未確認または不正なため、Tavily 呼出を fail closed にします"
-            );
-        }
-        let tavily_credit_budget = use_cases.tavily_credit_budget(
-            web_search_client,
-            tavily_credit_budget_config,
-            credential_generation,
-        );
-        let agent_webhook_state =
-            build_agent_webhook_state(strategy_task_reconcile, agent_webhook_token);
-        let external_webhook_state =
-            build_external_webhook_state(&use_cases, agent_task_client.clone());
-        let state = build_http_state(
-            &use_cases,
-            agent_task_client,
-            kata_executor,
-            llm_gateway_client,
-        );
-        Some(create_router(
-            state,
-            agent_webhook_state,
-            external_webhook_state,
-            use_cases,
-            daily_bar_source,
-            Some(tavily_credit_budget),
-            app_db,
-        ))
-    } else {
-        None
-    };
+    let app = http_app::build_router(
+        is_run_job,
+        strategy_task_reconcile,
+        agent_task_client,
+        daily_bar_source,
+        use_cases,
+        app_db,
+    )?;
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let signal_tx = shutdown_tx.clone();
@@ -572,50 +459,9 @@ async fn main() -> Result<(), StartupError> {
     runtime::supervise(run_futures, shutdown_tx).await
 }
 
-fn tavily_credit_budget_config_from_env() -> Option<TavilyCreditBudgetConfig> {
-    let account_id = std::env::var("TAVILY_CREDIT_ACCOUNT_ID").ok();
-    let paygo_disabled = std::env::var("TAVILY_PAYGO_DISABLED").ok();
-    tavily_credit_budget_config(account_id.as_deref(), paygo_disabled.as_deref())
-}
-
-fn tavily_credit_budget_config(
-    account_id: Option<&str>,
-    paygo_disabled: Option<&str>,
-) -> Option<TavilyCreditBudgetConfig> {
-    let paygo_disabled_confirmed = paygo_disabled == Some("true");
-    account_id
-        .filter(|value| !value.trim().is_empty())
-        .and_then(|account_id| {
-            TavilyCreditBudgetConfig::free_tier(account_id.to_owned(), paygo_disabled_confirmed)
-        })
-}
-
 #[cfg(test)]
 mod tests {
-    use rstest::rstest;
-
     use super::sec_client;
-    use super::tavily_credit_budget_config;
-
-    #[rstest]
-    #[case::missing(None, false)]
-    #[case::false_value(Some("false"), false)]
-    #[case::case_mismatch(Some("TRUE"), false)]
-    #[case::confirmed(Some("true"), true)]
-    fn tavily_credit_budget_requires_explicit_paygo_confirmation(
-        #[case] paygo_disabled: Option<&str>,
-        #[case] expected_enabled: bool,
-    ) {
-        assert_eq!(
-            tavily_credit_budget_config(Some("example-account"), paygo_disabled).is_some(),
-            expected_enabled,
-        );
-    }
-
-    #[test]
-    fn tavily_credit_budget_requires_an_account_id() {
-        assert_eq!(tavily_credit_budget_config(None, Some("true")), None,);
-    }
 
     #[test]
     fn api_only_mode_does_not_validate_the_sec_user_agent() {
