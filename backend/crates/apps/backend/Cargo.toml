@@ -48,6 +48,7 @@ rate-limit = { workspace = true }
 csv = { workspace = true }
 encoding_rs = { workspace = true }
 futures-util = { workspace = true }
+fohte-service-kit = { workspace = true }
 jsonschema = { workspace = true }
 migration = { path = "../../../migration" }
 percent-encoding = { workspace = true }

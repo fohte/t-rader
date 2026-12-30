@@ -1,3 +1,5 @@
+use tracing_subscriber::prelude::*;
+
 const DEFAULT_LOG_FILTER: &str = "info,sqlx=warn";
 
 pub(super) fn default_log_filter() -> tracing_subscriber::EnvFilter {
@@ -11,12 +13,15 @@ pub(super) fn build_subscriber<W>(
 where
     W: for<'writer> tracing_subscriber::fmt::MakeWriter<'writer> + Send + Sync + 'static,
 {
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        // Loki の logfmt parser は ANSI escape 付きの field key を解析できない。
-        .with_ansi(false)
-        .with_writer(writer)
-        .finish()
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(fohte_service_kit::sentry::layer())
+        .with(
+            tracing_subscriber::fmt::layer()
+                // Loki の logfmt parser は ANSI escape 付きの field key を解析できない。
+                .with_ansi(false)
+                .with_writer(writer),
+        )
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use core_application::bars::SharedUsStockBarSource;
+use core_application::tavily_credit_budget::TavilyCreditBudgetConfig;
 use gateway_alpaca::AlpacaClient;
 use gateway_jquants::JQuantsPlan;
 use gateway_sec::SecClient;
@@ -34,6 +35,24 @@ pub(super) enum StartupError {
 impl From<DbErr> for StartupError {
     fn from(error: DbErr) -> Self {
         Self::Internal(error.to_string())
+    }
+}
+
+pub(super) fn redact_database_url(error: StartupError, database_url: Option<&str>) -> StartupError {
+    let Some(database_url) = database_url.filter(|value| !value.is_empty()) else {
+        return error;
+    };
+
+    match error {
+        StartupError::Internal(message) => {
+            StartupError::Internal(message.replace(database_url, "[REDACTED]"))
+        }
+        StartupError::Config(message) => {
+            StartupError::Config(message.replace(database_url, "[REDACTED]"))
+        }
+        StartupError::Runtime(message) => {
+            StartupError::Runtime(message.replace(database_url, "[REDACTED]"))
+        }
     }
 }
 
@@ -149,6 +168,24 @@ pub(super) fn cron_trigger_timer_enabled_from_env() -> Result<bool, StartupError
     }
 }
 
+pub(super) fn tavily_credit_budget_config_from_env() -> Option<TavilyCreditBudgetConfig> {
+    let account_id = std::env::var("TAVILY_CREDIT_ACCOUNT_ID").ok();
+    let paygo_disabled = std::env::var("TAVILY_PAYGO_DISABLED").ok();
+    tavily_credit_budget_config(account_id.as_deref(), paygo_disabled.as_deref())
+}
+
+fn tavily_credit_budget_config(
+    account_id: Option<&str>,
+    paygo_disabled: Option<&str>,
+) -> Option<TavilyCreditBudgetConfig> {
+    let paygo_disabled_confirmed = paygo_disabled == Some("true");
+    account_id
+        .filter(|value| !value.trim().is_empty())
+        .and_then(|account_id| {
+            TavilyCreditBudgetConfig::free_tier(account_id.to_owned(), paygo_disabled_confirmed)
+        })
+}
+
 fn parse_cron_trigger_timer_enabled(value: Option<String>) -> Result<bool, StartupError> {
     value
         .map(|value| {
@@ -249,6 +286,26 @@ mod tests {
     }
 
     #[rstest]
+    #[case::missing(None, false)]
+    #[case::false_value(Some("false"), false)]
+    #[case::case_mismatch(Some("TRUE"), false)]
+    #[case::confirmed(Some("true"), true)]
+    fn tavily_credit_budget_requires_explicit_paygo_confirmation(
+        #[case] paygo_disabled: Option<&str>,
+        #[case] expected_enabled: bool,
+    ) {
+        assert_eq!(
+            tavily_credit_budget_config(Some("example-account"), paygo_disabled).is_some(),
+            expected_enabled,
+        );
+    }
+
+    #[test]
+    fn tavily_credit_budget_requires_an_account_id() {
+        assert_eq!(tavily_credit_budget_config(None, Some("true")), None,);
+    }
+
+    #[rstest]
     #[case::unset(None, Ok(false))]
     #[case::enabled(Some("true".to_string()), Ok(true))]
     #[case::disabled(Some("false".to_string()), Ok(false))]
@@ -270,6 +327,20 @@ mod tests {
         assert_eq!(
             StartupError::from(DbErr::Custom("database unavailable".into())).to_string(),
             "internal error: Custom Error: database unavailable",
+        );
+    }
+
+    #[test]
+    fn startup_error_redacts_database_url() {
+        let database_url =
+            "postgres://synthetic-user:synthetic-password/segment@db.invalid/synthetic-database";
+        let error = StartupError::from(DbErr::Custom(format!(
+            "connection failed for {database_url}"
+        )));
+
+        assert_eq!(
+            redact_database_url(error, Some(database_url)).to_string(),
+            "internal error: Custom Error: connection failed for [REDACTED]",
         );
     }
 
