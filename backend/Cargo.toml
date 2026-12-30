@@ -11,7 +11,7 @@ default-members = [
 
 [workspace.dependencies]
 async-trait = "=0.1.92"
-fohte-service-kit = { git = "https://github.com/fohte/service-kit", tag = "rust-v0.1.1" }
+fohte-service-kit = { git = "https://github.com/fohte/service-kit", tag = "rust-v0.1.2" }
 axum = "=0.8.9"
 automod = "=1.0.17"
 core-domain = { path = "crates/core/domain" }
