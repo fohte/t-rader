@@ -128,11 +128,11 @@ async fn does_not_send_main_error_when_log_filter_disables_it()
 #[rstest]
 #[case::migration(
     &["--migrate-only"],
-    "internal error: Execution Error: error returned from database: no schema has been selected to create in at line 702",
+    "internal error: Execution Error: error returned from database: no schema has been selected to create in at line <line>",
 )]
 #[case::run_job(
     &["--run-job", "us_stock_bars_ingest", "--skip-migration"],
-    r#"configuration error: scheduled job 'us_stock_bars_ingest' failed: failed to recover interrupted ingest runs: Execution Error: error returned from database: relation "ingest_run" does not exist at line 1466"#,
+    r#"configuration error: scheduled job 'us_stock_bars_ingest' failed: failed to recover interrupted ingest runs: Execution Error: error returned from database: relation "ingest_run" does not exist at line <line>"#,
 )]
 #[tokio::test]
 async fn sends_database_failure_to_local_sentry_server(
@@ -153,7 +153,7 @@ async fn sends_database_failure_to_local_sentry_server(
     let requests = server.received_requests().await.unwrap_or_default();
     let actual = (
         output.status.code(),
-        error_log_lines(&output.stdout)?,
+        normalized_error_log_lines(&output.stdout)?,
         request_paths(&requests)?,
         events(&requests)?,
     );
@@ -336,6 +336,35 @@ fn error_log_lines(stdout: &[u8]) -> Result<Vec<String>, Box<dyn Error + Send + 
         .collect())
 }
 
+fn normalized_error_log_lines(stdout: &[u8]) -> Result<Vec<String>, Box<dyn Error + Send + Sync>> {
+    Ok(error_log_lines(stdout)?
+        .into_iter()
+        .map(|line| normalize_postgres_error_location(&line))
+        .collect())
+}
+
+fn normalize_postgres_error_location(message: &str) -> String {
+    const MARKER: &str = " at line ";
+
+    let Some(marker_start) = message.rfind(MARKER) else {
+        return message.to_owned();
+    };
+    let digits_start = marker_start + MARKER.len();
+    let digits_len = message[digits_start..]
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    if digits_len == 0 {
+        return message.to_owned();
+    }
+
+    format!(
+        "{}<line>{}",
+        &message[..digits_start],
+        &message[digits_start + digits_len..]
+    )
+}
+
 async fn run_child(mode: &str, dsn: &str) -> Result<Output, Box<dyn Error + Send + Sync>> {
     Ok(tokio::process::Command::new(std::env::current_exe()?)
         .arg("--exact")
@@ -388,7 +417,10 @@ fn normalize_json(value: &mut Value, key: Option<&str>) {
                     normalize_json(value, Some(key));
                 }
             }
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+            Value::String(string) => {
+                *string = normalize_postgres_error_location(string);
+            }
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
         },
     }
 }
