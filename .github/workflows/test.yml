@@ -1070,7 +1070,7 @@ jobs:
           # script にエントリが増減しても追従する。
           while IFS= read -r entry; do
             output=$(node "$entry" 2>&1 || true)
-            if echo "$output" | grep -q ERR_MODULE_NOT_FOUND; then
+            if grep -q ERR_MODULE_NOT_FOUND <<<"$output"; then
               echo "$output"
               echo "::error::$entry has an unresolved subpath import"
               exit 1
