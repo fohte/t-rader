@@ -8,7 +8,7 @@ ENV PATH=$PNPM_HOME:$PATH
 # Node.js 25+ no longer bundles Corepack: https://github.com/nodejs/corepack
 RUN npm install -g corepack@0.35.0 && npm cache clean --force && corepack enable
 
-# workspace member を追加したら、deps と prod-deps の両方に
+# workspace member を追加したら、deps stage の COPY block に
 # COPY <pkg>/package.json <pkg>/ を追記すること (frontend/Dockerfile の builder stage も同様)。
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -32,12 +32,7 @@ FROM deps AS builder
 COPY . .
 RUN pnpm --filter agent build
 
-# deps の full workspace install を runtime dependency tree に含めないよう、独立 stage で deploy する。
-FROM base AS prod-deps
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY frontend/package.json frontend/
-COPY agent/package.json agent/
-COPY patches/ patches/
+FROM deps AS prod-deps
 # 同じ依存でも pnpm の管理ファイルは install ごとに変わるため、COPY layer の入力から除く。
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm --filter agent --prod deploy /deploy && \
