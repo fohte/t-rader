@@ -48,12 +48,12 @@
     "react-error-boundary": "6.1.7",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
-    "shadcn": "4.21.0",
+    "shadcn": "4.24.1",
     "tailwind-merge": "3.7.3",
     "yaml": "2.9.1"
   },
   "devDependencies": {
-    "@fohte/storybook-addon": "0.2.1",
+    "@fohte/storybook-addon": "0.2.3",
     "@storybook/addon-docs": "10.6.8",
     "@storybook/addon-vitest": "10.6.8",
     "@storybook/react-vite": "10.6.8",

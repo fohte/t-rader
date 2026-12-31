@@ -200,6 +200,12 @@ When `error_tracking` or `is_web_app` is enabled, call `captureWithFingerprint` 
 
 Catch the exception, wrap it in the boundary-specific subclass, and rethrow it — `no-restricted-syntax` bans `try`/`throw` as separate selectors, so both the `try` and the `throw` need their own `eslint-disable-next-line no-restricted-syntax` comment explaining why.
 
+## Sentry request error reporting
+
+### Node.js
+
+Register the framework's shared error handler (for Hono, `app.onError`) and call `captureWithFingerprint(error, ['api.unhandled-error', '{{ default }}'], ...)` there for unexpected request errors that become 5xx responses. Do not send expected 4xx errors.
+
 ## Designer-led UI changes
 
 If `~/ghq/github.com/fohte/designs` is not cloned, treat this repository as having no designer; otherwise, fetch its latest refs and check whether its directory exists in `origin/HEAD`:
