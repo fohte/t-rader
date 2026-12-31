@@ -8,7 +8,7 @@ ENV PATH=$PNPM_HOME:$PATH
 # Node.js 25+ no longer bundles Corepack: https://github.com/nodejs/corepack
 RUN npm install -g corepack@0.35.0 && npm cache clean --force && corepack enable
 
-# workspace member を追加したら、この block と runtime stage の block 両方に
+# workspace member を追加したら、deps と prod-deps の両方に
 # COPY <pkg>/package.json <pkg>/ を追記すること (frontend/Dockerfile の builder stage も同様)。
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -32,17 +32,24 @@ FROM deps AS builder
 COPY . .
 RUN pnpm --filter agent build
 
-# runAsUser/runAsGroup 1000 (node user) は infra 側 Deployment の securityContext で
-# 強制される。kubelet は非数値の USER に対して runAsNonRoot を検証できないため、
-# このイメージの node ユーザーの uid/gid 1000 を崩さないこと。
-FROM base AS runtime
-ENV NODE_ENV=production
+FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json frontend/
 COPY agent/package.json agent/
 COPY patches/ patches/
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --prod
+    pnpm --filter agent --prod deploy /deploy && \
+    rm -f /deploy/node_modules/.modules.yaml \
+      /deploy/node_modules/.pnpm-workspace-state-v1.json \
+      /deploy/node_modules/.pnpm/*/.pnpm-shared-files
+
+# runAsUser/runAsGroup 1000 (node user) は infra 側 Deployment の securityContext で
+# 強制される。kubelet は非数値の USER に対して runAsNonRoot を検証できないため、
+# このイメージの node ユーザーの uid/gid 1000 を崩さないこと。
+FROM base AS runtime
+ENV NODE_ENV=production
+COPY agent/package.json ./agent/package.json
+COPY --from=prod-deps /deploy/node_modules ./agent/node_modules
 COPY --from=builder /app/agent/dist ./agent/dist
 COPY agent/drizzle ./agent/drizzle
 USER node
