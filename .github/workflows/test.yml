@@ -407,32 +407,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
 
-<<<<<<< before updating
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-||||||| last update
-          if echo "$CHANGED_FILES" | jq -r '.[]' | grep -qE "$GLOBAL_PATHS_REGEX"; then
-            selected=("${pkgs[@]}")
-          else
-            selected=()
-            for dir in "${pkgs[@]}"; do
-              if echo "$CHANGED_FILES" | jq -e --arg d "${dir}/" 'any(.[]; startswith($d))' >/dev/null; then
-                selected+=("$dir")
-              fi
-            done
-          fi
-=======
-          if grep -qE "$GLOBAL_PATHS_REGEX" < <(jq -r '.[]' <<<"$CHANGED_FILES"); then
-            selected=("${pkgs[@]}")
-          else
-            selected=()
-            for dir in "${pkgs[@]}"; do
-              if echo "$CHANGED_FILES" | jq -e --arg d "${dir}/" 'any(.[]; startswith($d))' >/dev/null; then
-                selected+=("$dir")
-              fi
-            done
-          fi
->>>>>>> after updating
 
       - run: rustup show
 
