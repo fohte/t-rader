@@ -32,11 +32,13 @@ FROM deps AS builder
 COPY . .
 RUN pnpm --filter agent build
 
+# deps の full workspace install を runtime dependency tree に含めないよう、独立 stage で deploy する。
 FROM base AS prod-deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json frontend/
 COPY agent/package.json agent/
 COPY patches/ patches/
+# 同じ依存でも pnpm の管理ファイルは install ごとに変わるため、COPY layer の入力から除く。
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm --filter agent --prod deploy /deploy && \
     rm -f /deploy/node_modules/.modules.yaml \
