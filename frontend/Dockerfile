@@ -3,7 +3,7 @@
 FROM node:24.24.0-slim AS builder
 WORKDIR /app
 RUN corepack enable
-# workspace member を追加したら、この block と agent/Dockerfile の deps/runtime stage
+# workspace member を追加したら、この block と agent/Dockerfile の deps stage
 # 両方に COPY <pkg>/package.json <pkg>/ を追記すること。
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY frontend/package.json frontend/
