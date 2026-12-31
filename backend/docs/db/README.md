@@ -204,8 +204,8 @@
 
 | Name                             | Values                              |
 | -------------------------------- | ----------------------------------- |
-| public.strategy_task_phase       | completed, failed, pending, running |
-| public.strategy_task_step_status | completed, failed, running          |
+| public.strategy_task_phase       | pending, running, completed, failed |
+| public.strategy_task_step_status | running, completed, failed          |
 
 ## Relations
 
