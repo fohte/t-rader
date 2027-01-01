@@ -388,11 +388,19 @@ const normalizeTruncatedResponseRetry = (
   callCount: number,
   retryRequestMatches: boolean,
   replayedToolConversation: unknown,
+  successfulSearch: {
+    attemptCount: number
+    results: readonly string[]
+    conversation: unknown
+  },
 ) => ({
   structuredResponse: result.structuredResponse,
   callCount,
   retryRequestMatches,
   replayedToolConversation,
+  searchAttemptCount: successfulSearch.attemptCount,
+  successfulSearchResults: successfulSearch.results,
+  successfulToolConversation: successfulSearch.conversation,
 })
 
 const normalizeAttemptOutcome = (callCount: number, outcome: string) => ({
@@ -1744,6 +1752,8 @@ describe('createStrategyAgentDeps', () => {
   it('retries an output-truncated SSE response with the rejected tool result in context', async () => {
     const requestBodies: string[] = []
     let callCount = 0
+    let searchAttemptCount = 0
+    const successfulSearchResults: string[] = []
     const model = buildStubModel((_url, init) => {
       callCount += 1
       const body = getRequestBody(init)
@@ -1761,6 +1771,14 @@ describe('createStrategyAgentDeps', () => {
           buildTruncatedModelStreamResponse('synthetic-truncated-response'),
         )
       }
+      if (callCount === 3) {
+        return Promise.resolve(
+          buildToolCallStreamResponse('synthetic-retried-tool-call', {
+            name: 'search',
+            arguments: '{}',
+          }),
+        )
+      }
       return Promise.resolve(
         buildStructuredOutputStreamResponse(
           'synthetic-successful-response',
@@ -1772,7 +1790,15 @@ describe('createStrategyAgentDeps', () => {
       name: 'search',
       description: 'Returns a demo result.',
       schema: z.object({}),
-      func: () => Promise.reject(new Error('synthetic tool failure')),
+      func: () => {
+        searchAttemptCount += 1
+        if (searchAttemptCount === 1) {
+          return Promise.reject(new Error('synthetic tool failure'))
+        }
+        const result = 'synthetic search result'
+        successfulSearchResults.push(result)
+        return Promise.resolve(result)
+      },
     })
     const deps = createStrategyAgentDeps(baseConfig)
     const agent = buildPhaseAgentUnderTest(deps, {
@@ -1794,6 +1820,10 @@ describe('createStrategyAgentDeps', () => {
       (message) =>
         message['role'] === 'assistant' || message['role'] === 'tool',
     )
+    const successfulToolConversation = requestMessages[2]?.filter(
+      (message) =>
+        message['role'] === 'assistant' || message['role'] === 'tool',
+    )
 
     expect(
       normalizeTruncatedResponseRetry(
@@ -1801,10 +1831,15 @@ describe('createStrategyAgentDeps', () => {
         callCount,
         requestBodies[1] === requestBodies[2],
         replayedToolConversation,
+        {
+          attemptCount: searchAttemptCount,
+          results: successfulSearchResults,
+          conversation: successfulToolConversation,
+        },
       ),
     ).toEqual({
       structuredResponse: { status: 'completed', message: 'done' },
-      callCount: 3,
+      callCount: 4,
       retryRequestMatches: true,
       replayedToolConversation: [
         {
@@ -1822,6 +1857,42 @@ describe('createStrategyAgentDeps', () => {
           role: 'tool',
           tool_call_id: 'synthetic-tool-call',
           content: 'Error: synthetic tool failure\n Please fix your mistakes.',
+        },
+      ],
+      searchAttemptCount: 2,
+      successfulSearchResults: ['synthetic search result'],
+      successfulToolConversation: [
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              id: 'synthetic-tool-call',
+              type: 'function',
+              function: { name: 'search', arguments: '{}' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'synthetic-tool-call',
+          content: 'Error: synthetic tool failure\n Please fix your mistakes.',
+        },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              id: 'synthetic-retried-tool-call',
+              type: 'function',
+              function: { name: 'search', arguments: '{}' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'synthetic-retried-tool-call',
+          content: 'synthetic search result',
         },
       ],
     })
