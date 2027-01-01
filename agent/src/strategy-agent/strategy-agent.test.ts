@@ -1484,130 +1484,103 @@ describe('createStrategyAgentDeps', () => {
     })
   }
 
+  const buildSseResponse = (events: readonly unknown[]): Response => {
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const event of events) {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+          )
+        }
+        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
+        controller.close()
+      },
+    })
+    return new Response(stream, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    })
+  }
+
+  const buildToolCallStreamResponse = (
+    callId: string,
+    toolCall: { name: string; arguments: string },
+  ): Response =>
+    buildSseResponse([
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [
+          {
+            index: 0,
+            finish_reason: null,
+            delta: {
+              role: 'assistant',
+              tool_calls: [
+                {
+                  index: 0,
+                  id: callId,
+                  type: 'function',
+                  function: toolCall,
+                },
+              ],
+            },
+          },
+        ],
+      },
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [{ index: 0, finish_reason: 'tool_calls', delta: {} }],
+      },
+    ])
+
   const buildStructuredOutputStreamResponse = (
     callId: string,
     requestBody: string,
   ): Response => {
     const { tools } = toolCallRequestSchema.parse(JSON.parse(requestBody))
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: null,
-                  delta: {
-                    role: 'assistant',
-                    tool_calls: [
-                      {
-                        index: 0,
-                        id: callId,
-                        type: 'function',
-                        function: {
-                          name: pickStructuredOutputToolName(tools),
-                          arguments: JSON.stringify({
-                            status: 'completed',
-                            message: 'done',
-                          }),
-                        },
-                      },
-                    ],
-                  },
-                },
-              ],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [{ index: 0, finish_reason: 'tool_calls', delta: {} }],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-        controller.close()
-      },
-    })
-    return new Response(stream, {
-      status: 200,
-      headers: { 'content-type': 'text/event-stream' },
+    return buildToolCallStreamResponse(callId, {
+      name: pickStructuredOutputToolName(tools),
+      arguments: JSON.stringify({ status: 'completed', message: 'done' }),
     })
   }
 
-  const buildTruncatedModelStreamResponse = (callId: string): Response => {
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: null,
-                  delta: { role: 'assistant', content: 'partial response' },
-                },
-              ],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [{ index: 0, finish_reason: 'length', delta: {} }],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-        controller.close()
+  const buildTruncatedModelStreamResponse = (callId: string): Response =>
+    buildSseResponse([
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [
+          {
+            index: 0,
+            finish_reason: null,
+            delta: { role: 'assistant', content: 'partial response' },
+          },
+        ],
       },
-    })
-    return new Response(stream, {
-      status: 200,
-      headers: { 'content-type': 'text/event-stream' },
-    })
-  }
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [{ index: 0, finish_reason: 'length', delta: {} }],
+      },
+    ])
 
-  const buildRolelessModelStreamResponse = (callId: string): Response => {
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: 'stop',
-                  delta: { content: '' },
-                },
-              ],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-        controller.close()
+  const buildRolelessModelStreamResponse = (callId: string): Response =>
+    buildSseResponse([
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            delta: { content: '' },
+          },
+        ],
       },
-    })
-    return new Response(stream, {
-      status: 200,
-      headers: { 'content-type': 'text/event-stream' },
-    })
-  }
+    ])
 
   const buildPartialModelStreamResponse = (
     ending:
@@ -1647,57 +1620,6 @@ describe('createStrategyAgentDeps', () => {
           return
         }
         controller.error(new TypeError(ending.message))
-      },
-    })
-    return new Response(stream, {
-      status: 200,
-      headers: { 'content-type': 'text/event-stream' },
-    })
-  }
-
-  const buildToolCallStreamResponse = (
-    callId: string,
-    toolCall: { name: string; arguments: string },
-  ): Response => {
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: null,
-                  delta: {
-                    role: 'assistant',
-                    tool_calls: [
-                      {
-                        index: 0,
-                        id: callId,
-                        type: 'function',
-                        function: toolCall,
-                      },
-                    ],
-                  },
-                },
-              ],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [{ index: 0, finish_reason: 'tool_calls', delta: {} }],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-        controller.close()
       },
     })
     return new Response(stream, {
