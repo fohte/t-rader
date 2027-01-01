@@ -109,7 +109,7 @@ impl StrategyServer {
     /// ノートを読み出す
     #[tool(
         name = "read_note",
-        description = "Read any note, including its graphs and linked note versions. Omit version_id to read the current version.",
+        description = "Read any note, including its graphs and linked note versions. Omit version_id to read the current version, or the latest version if the note has no current version.",
         annotations(read_only_hint = true)
     )]
     async fn read_note(

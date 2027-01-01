@@ -17,7 +17,10 @@ mod tests {
     use gateway_postgres::repositories::bars::upsert_bars;
 
     use super::super::StrategyServer;
-    use super::super::tests_common::{current_note_version_id, insert_strategy, ts_sentinel};
+    use super::super::tests_common::{
+        current_note_version_id, insert_note_kind, insert_strategy, ts_sentinel,
+    };
+    use crate::testing::find_current_note_version;
 
     async fn create_account(
         db: &gateway_postgres::DatabaseHandle,
@@ -437,6 +440,126 @@ mod tests {
                     "cash_jpy": 100_000.0,
                     "positions": [],
                     "orders": [],
+                }),
+            ),
+        );
+    }
+
+    #[backend_test_macros::database_test]
+    async fn place_paper_order_accepts_note_version_awaiting_approval(
+        db: gateway_postgres::DatabaseHandle,
+    ) {
+        let strategy_id = insert_strategy(&db, "paper strategy").await;
+        let account_id =
+            create_account(&db, strategy_id, "Sample account", "purpose-a", None).await;
+        let task_id = set_task_execution_id(&db, strategy_id, Some("purpose-a")).await;
+        crate::testing::insert_test_stock(&db, "TST3", "Sample stock").await;
+        insert_note_kind(&db, "sample-kind", false).await;
+        let server = super::super::tests_common::build_server(db.clone());
+        let written = server
+            .invoke::<_, Value>(
+                "write_note",
+                strategy_id,
+                json!({
+                    "title": "Sample rationale",
+                    "body_md": "48,765円",
+                    "kind": "sample-kind",
+                    "warning_dispositions": [{
+                        "id": "price:48%2C765%E5%86%86:1",
+                        "reason": "参考値として記載",
+                    }],
+                }),
+                None,
+                None,
+            )
+            .await
+            .expect("write note awaiting approval");
+        let note_id = Uuid::parse_str(
+            written.as_json()["note_id"]
+                .as_str()
+                .expect("note ID is a string"),
+        )
+        .expect("note ID is a UUID");
+        let read = server
+            .invoke::<_, Value>(
+                "read_note",
+                strategy_id,
+                json!({ "note_id": note_id }),
+                None,
+                None,
+            )
+            .await
+            .expect("read note without version ID");
+        let note_version_id = Uuid::parse_str(
+            read.as_json()["version_id"]
+                .as_str()
+                .expect("version ID is a string"),
+        )
+        .expect("version ID is a UUID");
+
+        let order_id = place_order(
+            &server,
+            strategy_id,
+            &task_id,
+            "TST3",
+            "buy",
+            note_version_id,
+        )
+        .await;
+        let portfolio = server
+            .invoke::<_, Value>(
+                "read_paper_portfolio",
+                strategy_id,
+                json!({}),
+                Some(execution_id(&task_id)),
+                None,
+            )
+            .await
+            .expect("read paper portfolio")
+            .normalize_json(|value| {
+                normalize_portfolio(
+                    value,
+                    &json!(account_id),
+                    &json!(strategy_id),
+                    &json!(note_version_id),
+                    &[json!(order_id)],
+                );
+            });
+        let current_version = find_current_note_version(&db, note_id)
+            .await
+            .expect("find current note version");
+
+        assert_eq!(
+            (
+                read.as_json()["status"].clone(),
+                current_version,
+                portfolio.as_json().clone(),
+            ),
+            (
+                json!("unread"),
+                None,
+                json!({
+                    "account_id": "normalized-account-id",
+                    "account_name": "Sample account",
+                    "strategy_id": "normalized-strategy-id",
+                    "purpose": "purpose-a",
+                    "started_on": "2025-01-01",
+                    "as_of": "2025-01-01",
+                    "initial_cash_jpy": 100_000.0,
+                    "cash_jpy": 100_000.0,
+                    "positions": [],
+                    "orders": [{
+                        "order_id": "normalized-order-id-0",
+                        "stock_id": "TST3",
+                        "side": "buy",
+                        "qty": 100,
+                        "note_version_id": "normalized-note-version-id",
+                        "ordered_at": ts_sentinel(),
+                        "outcome": null,
+                        "fill_date": null,
+                        "fill_price_jpy": null,
+                        "reject_reason": null,
+                    }],
                 }),
             ),
         );
