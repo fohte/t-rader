@@ -221,32 +221,28 @@ describe('malformedToolCallResponseMiddleware', () => {
   })
 
   it.each([
-    { name: 'plain text', content: 'done' },
+    { name: 'plain text', response: new AIMessage('done') },
     {
       name: 'XML elements named function and parameter',
-      content: 'Documentation mentions <function> and <parameter> elements.',
+      response: new AIMessage(
+        'Documentation mentions <function> and <parameter> elements.',
+      ),
     },
     {
       name: 'capitalized XML elements',
-      content: 'Documentation mentions <Function> and <Parameter> elements.',
+      response: new AIMessage(
+        'Documentation mentions <Function> and <Parameter> elements.',
+      ),
     },
-  ])('passes $name without retrying', async ({ content }) => {
-    const model = new ScriptedChatModel([new AIMessage(content)])
-
-    expect(await runAgent(model)).toEqual({
-      outcome: 'resolved',
-      attempts: 1,
-      toolArguments: [],
-    })
-  })
-
-  it('passes a no-tool response that ended for another reason without retrying', async () => {
-    const model = new ScriptedChatModel([
-      new AIMessage({
+    {
+      name: 'a no-tool response that ended for another reason',
+      response: new AIMessage({
         content: 'done',
         response_metadata: { finish_reason: 'stop' },
       }),
-    ])
+    },
+  ])('passes $name without retrying', async ({ response }) => {
+    const model = new ScriptedChatModel([response])
 
     expect(await runAgent(model)).toEqual({
       outcome: 'resolved',
