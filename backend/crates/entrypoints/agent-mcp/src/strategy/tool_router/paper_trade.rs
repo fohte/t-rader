@@ -14,7 +14,7 @@ impl StrategyServer {
     /// 戦略 task の purpose に対応する口座へ注文を記録する
     #[tool(
         name = "place_paper_order",
-        description = "Record a paper market order for a Japanese stock. The account is selected from the current x-strategy-id and x-execution-id task purpose; do not choose an account. side must be buy or sell, qty must be a positive multiple of 100, and note_version_id must identify the note version that supports the decision. Orders cannot be edited or cancelled. The daily fill job fills at the opening price of the first daily bar after the order date and rejects orders with insufficient cash/shares or if bars remain unavailable for five trading sessions."
+        description = "Record a paper market order for a Japanese stock. The account is selected from the current x-strategy-id and x-execution-id task purpose; do not choose an account. side must be buy or sell, qty must be a positive multiple of 100, and note_version_id must identify the note version that supports the decision. Versions awaiting approval and versions that are not current are accepted. Orders cannot be edited or cancelled. The daily fill job fills at the opening price of the first daily bar after the order date and rejects orders with insufficient cash/shares or if bars remain unavailable for five trading sessions."
     )]
     async fn place_paper_order(
         &self,

@@ -132,7 +132,7 @@ pub struct WriteNoteDiagnostic {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ReadNoteParams {
     pub note_id: Uuid,
-    /// 省略時は現行バージョンを読む。
+    /// 省略時は現行バージョンを読み、現行がなければ最新のバージョンを読む。
     pub version_id: Option<Uuid>,
 }
 
