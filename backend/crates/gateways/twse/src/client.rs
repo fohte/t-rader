@@ -1,10 +1,6 @@
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
-use std::{
-    collections::{HashMap, HashSet},
-    str::FromStr,
-    time::Duration,
-};
+use std::{collections::HashMap, str::FromStr, time::Duration};
 
 use async_trait::async_trait;
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDate, Weekday};
@@ -188,6 +184,18 @@ fn network_error(date: NaiveDate, error: reqwest::Error) -> IndicatorObservation
     IndicatorObservationSourceError::Network(error.to_string())
 }
 
+fn append_observations(
+    observations: &mut HashMap<String, Vec<IndicatorObservation>>,
+    date: NaiveDate,
+    values: HashMap<String, Decimal>,
+) {
+    for (series_id, value) in values {
+        if let Some(series) = observations.get_mut(&series_id) {
+            series.push(IndicatorObservation { date, value });
+        }
+    }
+}
+
 #[async_trait]
 impl IndicatorObservationBatchSource for TwseClient {
     async fn fetch_observations(
@@ -215,28 +223,22 @@ impl IndicatorObservationBatchSource for TwseClient {
             .map(|series_id| ((*series_id).to_string(), Vec::new()))
             .collect();
         let mut errors = Vec::new();
-        let mut network_error_dates = Vec::new();
+        let mut pending_network_errors = Vec::new();
         let mut date = from;
         loop {
             if !matches!(date.weekday(), Weekday::Sat | Weekday::Sun) {
                 match self.fetch_date(date).await {
                     Ok(values) => {
-                        for (series_id, value) in values {
-                            if let Some(series) = observations.get_mut(&series_id) {
-                                series.push(IndicatorObservation { date, value });
-                            }
-                        }
+                        append_observations(&mut observations, date, values);
+                    }
+                    Err(error @ IndicatorObservationSourceError::Network(_)) => {
+                        pending_network_errors.push((date, error.to_string()));
                     }
                     Err(error) => {
-                        let is_network =
-                            matches!(error, IndicatorObservationSourceError::Network(_));
                         errors.push(IndicatorObservationBatchError {
                             date,
                             message: error.to_string(),
                         });
-                        if is_network {
-                            network_error_dates.push(date);
-                        }
                     }
                 }
             }
@@ -252,18 +254,21 @@ impl IndicatorObservationBatchSource for TwseClient {
                 })?;
         }
 
-        let mut recovered_dates = HashSet::new();
-        for date in network_error_dates {
-            if let Ok(values) = self.fetch_date(date).await {
-                for (series_id, value) in values {
-                    if let Some(series) = observations.get_mut(&series_id) {
-                        series.push(IndicatorObservation { date, value });
+        for (date, initial_error) in pending_network_errors {
+            match self.fetch_date(date).await {
+                Ok(values) => append_observations(&mut observations, date, values),
+                Err(retry_error) => {
+                    if !matches!(&retry_error, IndicatorObservationSourceError::Network(_)) {
+                        tracing::warn!(date = %date, error = %retry_error, "TWSE retry failed");
                     }
+                    errors.push(IndicatorObservationBatchError {
+                        date,
+                        message: initial_error,
+                    });
                 }
-                recovered_dates.insert(date);
             }
         }
-        errors.retain(|error| !recovered_dates.contains(&error.date));
+        errors.sort_by_key(|error| error.date);
         for series in observations.values_mut() {
             series.sort_by_key(|observation| observation.date);
         }
