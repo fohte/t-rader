@@ -71,7 +71,10 @@ vi.mock('@langchain/mcp-adapters', () => ({
   }),
 }))
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 class FakeChatModel extends BaseChatModel {
   override _llmType(): string {
@@ -2445,6 +2448,7 @@ describe('createStrategyAgentDeps', () => {
   ])(
     'retries after $name with the same input',
     async ({ failureResponse, streaming }) => {
+      vi.useFakeTimers().setTimerTickMode('nextTimerAsync')
       const requestBodies: string[] = []
       let callCount = 0
       const model = buildStubModel((_url, init) => {
@@ -2593,6 +2597,7 @@ describe('createStrategyAgentDeps', () => {
   ])(
     'retries after $name and logs its cause',
     async ({ makeError, expectedLoggedError }) => {
+      vi.useFakeTimers().setTimerTickMode('nextTimerAsync')
       const requestBodies: string[] = []
       let callCount = 0
       const cause = makeError()

@@ -5,11 +5,12 @@ import {
   HumanMessage,
 } from '@langchain/core/messages'
 import type { ChatResult } from '@langchain/core/outputs'
-import { createAgent } from 'langchain'
+import { createAgent, createMiddleware } from 'langchain'
 import { describe, expect, it, vi } from 'vitest'
 
 import { AbortedModelCallError } from '#strategy-agent/aborting-model-call-middleware'
 import { createModelCallRetryMiddleware } from '#strategy-agent/model-call-retry-middleware'
+import { NonAssistantModelResponseError } from '#strategy-agent/non-assistant-model-response-middleware'
 
 class ScriptedChatModel extends BaseChatModel {
   attempts = 0
@@ -51,7 +52,9 @@ const buildAgent = (model: ScriptedChatModel) =>
     middleware: [createModelCallRetryMiddleware()],
   })
 
-const invokeOutcome = (agent: ReturnType<typeof buildAgent>) =>
+const invokeOutcome = (agent: {
+  invoke: (input: { messages: HumanMessage[] }) => Promise<unknown>
+}) =>
   agent.invoke({ messages: [new HumanMessage('sample request')] }).then(
     () => 'resolved' as const,
     () => 'rejected' as const,
@@ -226,6 +229,105 @@ describe('createModelCallRetryMiddleware', () => {
       modelAttempts: 0,
       reservations: 1,
       transitions: ['consumed'],
+    })
+  })
+
+  // random は jitter の位置 (0: 最短、0.5: なし)
+  const recordAttemptTimes = async (
+    makeError: (elapsedMs: number) => Error | undefined,
+    random: number,
+  ) => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(random)
+    try {
+      const startedAt = Date.now()
+      const attemptedAt: number[] = []
+      const agent = createAgent({
+        model: new ScriptedChatModel([]),
+        tools: [],
+        middleware: [
+          createModelCallRetryMiddleware(),
+          createMiddleware({
+            name: 'failingServer',
+            wrapModelCall: (request, handler) => {
+              const elapsedMs = Date.now() - startedAt
+              attemptedAt.push(elapsedMs)
+              const error = makeError(elapsedMs)
+              return error ? Promise.reject(error) : handler(request)
+            },
+          }),
+        ],
+      })
+
+      const result = invokeOutcome(agent)
+      await vi.runAllTimersAsync()
+
+      return { outcome: await result, attemptedAt }
+    } finally {
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    }
+  }
+
+  it('succeeds by retrying while the server is unreachable for 60 seconds', async () => {
+    const actual = await recordAttemptTimes(
+      (elapsedMs) =>
+        elapsedMs < 60_000 ? new TypeError('terminated') : undefined,
+      0,
+    )
+
+    expect(actual).toEqual({
+      outcome: 'resolved',
+      attemptedAt: [0, 22_500, 67_500],
+    })
+  })
+
+  it.each([
+    {
+      name: 'a terminated stream',
+      makeError: () => new TypeError('terminated'),
+      attemptedAt: [0, 30_000, 90_000],
+    },
+    {
+      name: 'an SDK connection error',
+      makeError: () => new (class APIConnectionError extends Error {})(),
+      attemptedAt: [0, 30_000, 90_000],
+    },
+    {
+      name: 'a connection timeout',
+      makeError: () => new DOMException('timed out', 'TimeoutError'),
+      attemptedAt: [0, 30_000, 90_000],
+    },
+    {
+      name: 'a 5xx response',
+      makeError: () =>
+        Object.assign(new Error('server failure'), { status: 503 }),
+      attemptedAt: [0, 1_000, 3_000],
+    },
+    {
+      name: 'a statusless SSE error',
+      makeError: () =>
+        Object.assign(new Error('stream error'), {
+          headers: new Headers(),
+          error: {},
+        }),
+      attemptedAt: [0, 1_000, 3_000],
+    },
+    {
+      name: 'a non-assistant response',
+      makeError: () => new NonAssistantModelResponseError('generic'),
+      attemptedAt: [0, 1_000, 3_000],
+    },
+    {
+      name: 'a call-duration abort',
+      makeError: () =>
+        new AbortedModelCallError('duration expired', 'call-duration'),
+      attemptedAt: [0, 1_000],
+    },
+  ])('waits before retrying $name', async ({ makeError, attemptedAt }) => {
+    expect(await recordAttemptTimes(makeError, 0.5)).toEqual({
+      outcome: 'rejected',
+      attemptedAt,
     })
   })
 
