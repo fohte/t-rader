@@ -19,6 +19,11 @@ const hasMalformedToolCallArguments = (response: AIMessage): boolean =>
     return args !== undefined && args !== '' && parseJson(args).isErr()
   })
 
+const hasNoToolCall = (response: AIMessage): boolean =>
+  (response.tool_calls ?? []).length === 0 &&
+  (!AIMessageChunk.isInstance(response) ||
+    (response.tool_call_chunks ?? []).length === 0)
+
 const messageText = (content: unknown): string => {
   const parts = Array.isArray(content) ? content : [content]
   return parts
@@ -39,6 +44,12 @@ const malformedReason = (response: unknown): string | undefined => {
   }
   if ((response.invalid_tool_calls ?? []).length > 0) {
     return 'invalid tool calls are present'
+  }
+  if (
+    hasNoToolCall(response) &&
+    response.response_metadata['finish_reason'] === 'length'
+  ) {
+    return 'response ended at the output limit before issuing a tool call'
   }
   if (MALFORMED_TOOL_CALL_MARKUP.test(messageText(response.content))) {
     return 'tool call markup is present in message content'

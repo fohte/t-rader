@@ -86,6 +86,26 @@ const runAgent = async (
   }
 }
 
+const runAgentFailureWithFakeTimers = async (model: ScriptedChatModel) => {
+  const agent = buildAgent(model)
+  vi.useFakeTimers()
+  try {
+    const failure = agent
+      .invoke({ messages: [new HumanMessage('sample request')] })
+      .then(
+        () => undefined,
+        (error: unknown) =>
+          error instanceof Error
+            ? { name: error.name, message: error.message }
+            : { name: 'UnknownError', message: String(error) },
+      )
+    await vi.runAllTimersAsync()
+    return { failure: await failure, attempts: model.attempts }
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 describe('malformedToolCallResponseMiddleware', () => {
   it.each([
     {
@@ -175,6 +195,27 @@ describe('malformedToolCallResponseMiddleware', () => {
     })
   })
 
+  it('reports output truncation after exhausting retries', async () => {
+    const truncatedResponse = new AIMessage({
+      content: '',
+      response_metadata: { finish_reason: 'length' },
+    })
+    const model = new ScriptedChatModel([
+      truncatedResponse,
+      truncatedResponse,
+      truncatedResponse,
+    ])
+
+    expect(await runAgentFailureWithFakeTimers(model)).toEqual({
+      failure: {
+        name: 'MalformedToolCallResponseError',
+        message:
+          'malformedToolCallResponseMiddleware: response ended at the output limit before issuing a tool call',
+      },
+      attempts: 3,
+    })
+  })
+
   it.each([
     { name: 'plain text', content: 'done' },
     {
@@ -187,6 +228,21 @@ describe('malformedToolCallResponseMiddleware', () => {
     },
   ])('passes $name without retrying', async ({ content }) => {
     const model = new ScriptedChatModel([new AIMessage(content)])
+
+    expect(await runAgent(model)).toEqual({
+      outcome: 'resolved',
+      attempts: 1,
+      toolArguments: [],
+    })
+  })
+
+  it('passes a no-tool response that ended for another reason without retrying', async () => {
+    const model = new ScriptedChatModel([
+      new AIMessage({
+        content: 'done',
+        response_metadata: { finish_reason: 'stop' },
+      }),
+    ])
 
     expect(await runAgent(model)).toEqual({
       outcome: 'resolved',
