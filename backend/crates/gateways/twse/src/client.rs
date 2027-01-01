@@ -375,7 +375,7 @@ mod tests {
     use core_domain::IndicatorObservation;
     use indoc::indoc;
     use rate_limit::{Quota, RateLimitError, RateLimiter};
-    use rstest::rstest;
+    use rstest::{fixture, rstest};
     use rust_decimal::Decimal;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, Request, ResponseTemplate};
@@ -406,6 +406,31 @@ mod tests {
                     .expect("date query")
             })
             .collect()
+    }
+
+    #[fixture]
+    async fn connection_reset_server(#[default(1)] times: u64) -> MockServer {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/exchangeReport/MI_INDEX"))
+            .and(query_param("date", "20990102"))
+            .respond_with_err(|_: &Request| {
+                std::io::Error::from(std::io::ErrorKind::ConnectionReset)
+            })
+            .up_to_n_times(times)
+            .expect(times)
+            .mount(&server)
+            .await;
+        server
+    }
+
+    fn valid_response() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_string(indoc! {r#"
+            {"stat":"OK","tables":[{"data":[
+              ["發行量加權股價指數","123.45"],
+              ["半導體類指數","67.89"]
+            ]}]}
+        "#})
     }
 
     #[test]
@@ -645,27 +670,17 @@ mod tests {
         );
     }
 
+    #[rstest]
     #[tokio::test]
-    async fn fetch_observations_retries_network_failures_after_the_date_sweep() {
-        let server = MockServer::start().await;
+    async fn fetch_observations_retries_network_failures_after_the_date_sweep(
+        #[future]
+        #[with(1)]
+        connection_reset_server: MockServer,
+    ) {
+        let server = connection_reset_server.await;
         Mock::given(method("GET"))
             .and(path("/exchangeReport/MI_INDEX"))
-            .and(query_param("date", "20990102"))
-            .respond_with_err(|_: &Request| {
-                std::io::Error::from(std::io::ErrorKind::ConnectionReset)
-            })
-            .up_to_n_times(1)
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/exchangeReport/MI_INDEX"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(indoc! {r#"
-                {"stat":"OK","tables":[{"data":[
-                  ["發行量加權股價指數","123.45"],
-                  ["半導體類指數","67.89"]
-                ]}]}
-            "#}))
+            .respond_with(valid_response())
             .expect(2)
             .mount(&server)
             .await;
@@ -707,19 +722,14 @@ mod tests {
         );
     }
 
+    #[rstest]
     #[tokio::test]
-    async fn fetch_observations_keeps_retry_failure_after_one_retry() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/exchangeReport/MI_INDEX"))
-            .and(query_param("date", "20990102"))
-            .respond_with_err(|_: &Request| {
-                std::io::Error::from(std::io::ErrorKind::ConnectionReset)
-            })
-            .up_to_n_times(2)
-            .expect(2)
-            .mount(&server)
-            .await;
+    async fn fetch_observations_keeps_retry_failure_after_one_retry(
+        #[future]
+        #[with(2)]
+        connection_reset_server: MockServer,
+    ) {
+        let server = connection_reset_server.await;
         let client =
             TwseClient::without_rate_limiter(&format!("{}/exchangeReport/MI_INDEX", server.uri()))
                 .expect("client");
@@ -779,19 +789,14 @@ mod tests {
         );
     }
 
+    #[rstest]
     #[tokio::test]
-    async fn fetch_observations_reports_the_retry_error() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/exchangeReport/MI_INDEX"))
-            .and(query_param("date", "20990102"))
-            .respond_with_err(|_: &Request| {
-                std::io::Error::from(std::io::ErrorKind::ConnectionReset)
-            })
-            .up_to_n_times(1)
-            .expect(1)
-            .mount(&server)
-            .await;
+    async fn fetch_observations_reports_the_retry_error(
+        #[future]
+        #[with(1)]
+        connection_reset_server: MockServer,
+    ) {
+        let server = connection_reset_server.await;
         Mock::given(method("GET"))
             .and(path("/exchangeReport/MI_INDEX"))
             .respond_with(ResponseTemplate::new(429))
@@ -827,12 +832,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/exchangeReport/MI_INDEX"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(indoc! {r#"
-                {"stat":"OK","tables":[{"data":[
-                  ["發行量加權股價指數","123.45"],
-                  ["半導體類指數","67.89"]
-                ]}]}
-            "#}))
+            .respond_with(valid_response())
             .expect(1)
             .mount(&server)
             .await;
