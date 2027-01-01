@@ -343,7 +343,7 @@ mod tests {
     use std::str::FromStr;
     use std::sync::{Arc, Mutex};
     use std::thread::JoinHandle;
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use chrono::NaiveDate;
     use core_domain::IndicatorObservation;
@@ -366,33 +366,63 @@ mod tests {
         NaiveDate::from_ymd_opt(year, month, day).expect("valid date")
     }
 
-    fn start_sequence_server(responses: Vec<String>) -> (String, JoinHandle<Vec<String>>) {
+    fn start_sequence_server(
+        responses: Vec<String>,
+    ) -> (String, Arc<Mutex<Vec<String>>>, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
         let address = listener.local_addr().expect("get test server address");
+        listener
+            .set_nonblocking(true)
+            .expect("set listener nonblocking");
+        let requested_dates = Arc::new(Mutex::new(Vec::new()));
+        let server_requested_dates = Arc::clone(&requested_dates);
         let server = std::thread::spawn(move || {
-            let mut requested_dates = Vec::new();
-            for response in responses {
-                let (mut stream, _) = listener.accept().expect("accept request");
-                let mut request = Vec::new();
-                let mut buffer = [0; 1024];
-                loop {
-                    let read = stream.read(&mut buffer).expect("read request");
-                    request.extend_from_slice(&buffer[..read]);
-                    if request.windows(4).any(|window| window == [13, 10, 13, 10]) {
-                        break;
+            let mut response_index = 0;
+            let mut last_request = Instant::now();
+            loop {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        last_request = Instant::now();
+                        let mut request = Vec::new();
+                        let mut buffer = [0; 1024];
+                        loop {
+                            let read = stream.read(&mut buffer).expect("read request");
+                            request.extend_from_slice(&buffer[..read]);
+                            if request.windows(4).any(|window| window == [13, 10, 13, 10]) {
+                                break;
+                            }
+                        }
+                        let request = String::from_utf8(request).expect("request is UTF-8");
+                        let request_line = request.lines().next().expect("request line");
+                        let query = request_line.split("date=").nth(1).expect("date query");
+                        server_requested_dates
+                            .lock()
+                            .expect("lock requested dates")
+                            .push(query.chars().take(8).collect());
+                        let response = responses
+                            .get(response_index)
+                            .or_else(|| responses.last())
+                            .expect("at least one response");
+                        stream
+                            .write_all(response.as_bytes())
+                            .expect("write response");
+                        response_index += 1;
                     }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        if last_request.elapsed() >= Duration::from_millis(100) {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("accept request: {error}"),
                 }
-                let request = String::from_utf8(request).expect("request is UTF-8");
-                let request_line = request.lines().next().expect("request line");
-                let query = request_line.split("date=").nth(1).expect("date query");
-                requested_dates.push(query.chars().take(8).collect());
-                stream
-                    .write_all(response.as_bytes())
-                    .expect("write response");
             }
-            requested_dates
         });
-        (format!("http://{address}/exchangeReport/MI_INDEX"), server)
+        (
+            format!("http://{address}/exchangeReport/MI_INDEX"),
+            requested_dates,
+            server,
+        )
     }
 
     fn truncated_response() -> String {
@@ -670,7 +700,7 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_observations_retries_network_failures_after_the_date_sweep() {
-        let (base_url, server) = start_sequence_server(vec![
+        let (base_url, requested_dates, server) = start_sequence_server(vec![
             truncated_response(),
             valid_http_response(),
             valid_http_response(),
@@ -681,7 +711,11 @@ mod tests {
             .fetch_observations(&["TAIEX"], date(2099, 1, 2), date(2099, 1, 5))
             .await
             .expect("fetch observations");
-        let requested_dates = server.join().expect("join test server");
+        server.join().expect("join test server");
+        let requested_dates = requested_dates
+            .lock()
+            .expect("lock requested dates")
+            .clone();
 
         assert_eq!(
             (result, requested_dates),
@@ -713,7 +747,7 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_observations_keeps_network_failures_after_one_retry() {
-        let (base_url, server) =
+        let (base_url, requested_dates, server) =
             start_sequence_server(vec![truncated_response(), truncated_response()]);
         let client = TwseClient::without_rate_limiter(&base_url).expect("client");
 
@@ -721,16 +755,20 @@ mod tests {
             .fetch_observations(&["TAIEX"], date(2099, 1, 2), date(2099, 1, 2))
             .await
             .expect("fetch observations")
-            .errors
-            .into_iter()
-            .map(|error| (error.date, error.message.starts_with("network error: ")))
-            .collect::<Vec<_>>();
-        let requested_dates = server.join().expect("join test server");
+            .errors;
+        server.join().expect("join test server");
+        let requested_dates = requested_dates
+            .lock()
+            .expect("lock requested dates")
+            .clone();
 
         assert_eq!(
             (result, requested_dates),
             (
-                vec![(date(2099, 1, 2), true)],
+                vec![IndicatorObservationBatchError {
+                    date: date(2099, 1, 2),
+                    message: "network error: error decoding response body".to_string(),
+                }],
                 vec!["20990102".to_string(), "20990102".to_string()],
             ),
         );
@@ -744,7 +782,7 @@ mod tests {
             Connection: close
 
             {"});
-        let (base_url, server) = start_sequence_server(vec![invalid_response]);
+        let (base_url, requested_dates, server) = start_sequence_server(vec![invalid_response]);
         let client = TwseClient::without_rate_limiter(&base_url).expect("client");
 
         let result = client
@@ -752,7 +790,11 @@ mod tests {
             .await
             .expect("fetch observations")
             .errors;
-        let requested_dates = server.join().expect("join test server");
+        server.join().expect("join test server");
+        let requested_dates = requested_dates
+            .lock()
+            .expect("lock requested dates")
+            .clone();
 
         let parse_error = serde_json::from_str::<serde_json::Value>("{")
             .expect_err("invalid JSON")
