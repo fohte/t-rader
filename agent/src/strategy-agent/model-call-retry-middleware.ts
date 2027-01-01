@@ -24,6 +24,8 @@ const CONNECTION_ERROR_CODES = new Set([
 const MAX_RETRIES = 2
 const MAX_CALL_DURATION_RETRIES = 1
 const RETRY_INITIAL_DELAY_MS = 1_000
+// 接続先の再起動 (約 1 分) を、jitter が最短でも 2 回の再試行でまたげる長さ
+const CONNECTION_RETRY_INITIAL_DELAY_MS = 30_000
 const RETRY_BACKOFF_FACTOR = 2
 const RETRY_MAX_DELAY_MS = 60_000
 
@@ -76,9 +78,13 @@ const isCallDurationAbort = (error: Error): boolean =>
       cause.reason === 'call-duration',
   )
 
-const getRetryDelay = (error: Error, retryNumber: number): number => {
+const getRetryDelay = (
+  error: Error,
+  initialDelayMs: number,
+  retryNumber: number,
+): number => {
   const delay = Math.min(
-    RETRY_INITIAL_DELAY_MS * RETRY_BACKOFF_FACTOR ** retryNumber,
+    initialDelayMs * RETRY_BACKOFF_FACTOR ** retryNumber,
     RETRY_MAX_DELAY_MS,
   )
   const jitteredDelay = Math.max(
@@ -96,7 +102,8 @@ const getRetryDelay = (error: Error, retryNumber: number): number => {
 const waitForRetry = (delayMs: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, delayMs))
 
-const isRetryableModelCallError = (error: Error): boolean => {
+// 再試行しないエラーは undefined
+const getRetryInitialDelay = (error: Error): number | undefined => {
   const errorChain = getErrorChain(error)
 
   if (
@@ -107,7 +114,7 @@ const isRetryableModelCallError = (error: Error): boolean => {
     ) ||
     isUsageLimitError(error)
   ) {
-    return false
+    return undefined
   }
   if (
     errorChain.some(
@@ -116,7 +123,7 @@ const isRetryableModelCallError = (error: Error): boolean => {
         cause instanceof MalformedToolCallResponseError,
     )
   ) {
-    return true
+    return RETRY_INITIAL_DELAY_MS
   }
 
   let status: number | undefined
@@ -126,26 +133,27 @@ const isRetryableModelCallError = (error: Error): boolean => {
     status = getStatus(cause)
     if (status !== undefined) break
   }
-  if (status !== undefined) return status >= 500
+  if (status !== undefined) {
+    return status >= 500 ? RETRY_INITIAL_DELAY_MS : undefined
+  }
+
+  if (isCallDurationAbort(error)) return RETRY_INITIAL_DELAY_MS
 
   if (
     errorChain.some(
       (cause) =>
-        cause instanceof AbortedModelCallError &&
-        cause.reason === 'call-duration',
+        cause.name === 'TimeoutError' ||
+        cause.constructor.name === 'APIConnectionError' ||
+        cause.constructor.name === 'APIConnectionTimeoutError' ||
+        isTransportTypeError(cause),
     )
   ) {
-    return true
+    return CONNECTION_RETRY_INITIAL_DELAY_MS
   }
 
-  return errorChain.some(
-    (cause) =>
-      cause.name === 'TimeoutError' ||
-      cause.constructor.name === 'APIConnectionError' ||
-      cause.constructor.name === 'APIConnectionTimeoutError' ||
-      isTransportTypeError(cause) ||
-      isStatuslessSseApiError(cause),
-  )
+  return errorChain.some(isStatuslessSseApiError)
+    ? RETRY_INITIAL_DELAY_MS
+    : undefined
 }
 
 export const createModelCallRetryMiddleware = (
@@ -190,8 +198,10 @@ export const createModelCallRetryMiddleware = (
                     caught instanceof Error ? caught : new Error(String(caught))
                   const isCallDuration = isCallDurationAbort(error)
 
+                  const initialDelayMs = getRetryInitialDelay(error)
+
                   if (
-                    !isRetryableModelCallError(error) ||
+                    initialDelayMs === undefined ||
                     retriesMade >= MAX_RETRIES ||
                     (isCallDuration &&
                       callDurationRetriesMade >= MAX_CALL_DURATION_RETRIES)
@@ -203,7 +213,9 @@ export const createModelCallRetryMiddleware = (
                     { err: getOriginalError(error) },
                     'model call failed with a retryable error',
                   )
-                  await waitForRetry(getRetryDelay(error, retriesMade))
+                  await waitForRetry(
+                    getRetryDelay(error, initialDelayMs, retriesMade),
+                  )
 
                   return callModel(
                     retriesMade + 1,
