@@ -1,6 +1,10 @@
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
-use std::{collections::HashMap, str::FromStr, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    str::FromStr,
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDate, Weekday};
@@ -151,9 +155,7 @@ impl TwseClient {
             .get(self.build_url(date)?)
             .send()
             .await
-            .map_err(|error| {
-                IndicatorObservationSourceError::Network(error.without_url().to_string())
-            })?;
+            .map_err(|error| network_error(date, error))?;
 
         let status = response.status().as_u16();
         if matches!(status, 429 | 503) {
@@ -172,11 +174,18 @@ impl TwseClient {
             });
         }
 
-        let body = response.text().await.map_err(|error| {
-            IndicatorObservationSourceError::Network(error.without_url().to_string())
-        })?;
+        let body = response
+            .text()
+            .await
+            .map_err(|error| network_error(date, error))?;
         parse_index_values(&body)
     }
+}
+
+fn network_error(date: NaiveDate, error: reqwest::Error) -> IndicatorObservationSourceError {
+    let error = error.without_url();
+    tracing::warn!(date = %date, error = %error, cause = ?error, "TWSE request failed");
+    IndicatorObservationSourceError::Network(error.to_string())
 }
 
 #[async_trait]
@@ -206,6 +215,7 @@ impl IndicatorObservationBatchSource for TwseClient {
             .map(|series_id| ((*series_id).to_string(), Vec::new()))
             .collect();
         let mut errors = Vec::new();
+        let mut network_error_dates = Vec::new();
         let mut date = from;
         loop {
             if !matches!(date.weekday(), Weekday::Sat | Weekday::Sun) {
@@ -217,10 +227,17 @@ impl IndicatorObservationBatchSource for TwseClient {
                             }
                         }
                     }
-                    Err(error) => errors.push(IndicatorObservationBatchError {
-                        date,
-                        message: error.to_string(),
-                    }),
+                    Err(error) => {
+                        let is_network =
+                            matches!(error, IndicatorObservationSourceError::Network(_));
+                        errors.push(IndicatorObservationBatchError {
+                            date,
+                            message: error.to_string(),
+                        });
+                        if is_network {
+                            network_error_dates.push(date);
+                        }
+                    }
                 }
             }
             if date == to {
@@ -234,6 +251,23 @@ impl IndicatorObservationBatchSource for TwseClient {
                     )
                 })?;
         }
+
+        let mut recovered_dates = HashSet::new();
+        for date in network_error_dates {
+            if let Ok(values) = self.fetch_date(date).await {
+                for (series_id, value) in values {
+                    if let Some(series) = observations.get_mut(&series_id) {
+                        series.push(IndicatorObservation { date, value });
+                    }
+                }
+                recovered_dates.insert(date);
+            }
+        }
+        errors.retain(|error| !recovered_dates.contains(&error.date));
+        for series in observations.values_mut() {
+            series.sort_by_key(|observation| observation.date);
+        }
+
         Ok(IndicatorObservationBatch {
             observations,
             errors,
@@ -304,8 +338,11 @@ fn map_rate_limit_error(error: RateLimitError) -> IndicatorObservationSourceErro
 mod tests {
     use std::collections::HashMap;
     use std::error::Error;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
     use std::str::FromStr;
     use std::sync::{Arc, Mutex};
+    use std::thread::JoinHandle;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use chrono::NaiveDate;
@@ -327,6 +364,71 @@ mod tests {
 
     fn date(year: i32, month: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(year, month, day).expect("valid date")
+    }
+
+    fn start_sequence_server(responses: Vec<String>) -> (String, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind test server");
+        let address = listener.local_addr().expect("get test server address");
+        let server = std::thread::spawn(move || {
+            let mut requested_dates = Vec::new();
+            for response in responses {
+                let (mut stream, _) = listener.accept().expect("accept request");
+                let mut request = Vec::new();
+                let mut buffer = [0; 1024];
+                loop {
+                    let read = stream.read(&mut buffer).expect("read request");
+                    request.extend_from_slice(&buffer[..read]);
+                    if request.windows(4).any(|window| window == [13, 10, 13, 10]) {
+                        break;
+                    }
+                }
+                let request = String::from_utf8(request).expect("request is UTF-8");
+                let request_line = request.lines().next().expect("request line");
+                let query = request_line.split("date=").nth(1).expect("date query");
+                requested_dates.push(query.chars().take(8).collect());
+                stream
+                    .write_all(response.as_bytes())
+                    .expect("write response");
+            }
+            requested_dates
+        });
+        (format!("http://{address}/exchangeReport/MI_INDEX"), server)
+    }
+
+    fn truncated_response() -> String {
+        http_lines(indoc! {"
+            HTTP/1.1 200 OK
+            Transfer-Encoding: chunked
+            Connection: close
+
+            10
+            partial"})
+    }
+
+    fn valid_http_response() -> String {
+        let body = indoc! {r#"
+            {"stat":"OK","tables":[{"data":[
+              ["發行量加權股價指數","123.45"],
+              ["半導體類指數","67.89"]
+            ]}]}
+        "#};
+        let headers = http_lines(&format!(
+            indoc! {"
+                HTTP/1.1 200 OK
+                Content-Length: {}
+                Connection: close
+
+                "},
+            body.len(),
+        ));
+        format!("{headers}{body}")
+    }
+
+    fn http_lines(response: &str) -> String {
+        let line_ending = [char::from(13), char::from(10)]
+            .into_iter()
+            .collect::<String>();
+        response.replace(char::from(10), &line_ending)
     }
 
     #[test]
@@ -562,6 +664,107 @@ mod tests {
                     }],
                 }),
                 vec![Duration::from_secs(5)],
+            ),
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_observations_retries_network_failures_after_the_date_sweep() {
+        let (base_url, server) = start_sequence_server(vec![
+            truncated_response(),
+            valid_http_response(),
+            valid_http_response(),
+        ]);
+        let client = TwseClient::without_rate_limiter(&base_url).expect("client");
+
+        let result = client
+            .fetch_observations(&["TAIEX"], date(2099, 1, 2), date(2099, 1, 5))
+            .await
+            .expect("fetch observations");
+        let requested_dates = server.join().expect("join test server");
+
+        assert_eq!(
+            (result, requested_dates),
+            (
+                IndicatorObservationBatch {
+                    observations: HashMap::from([(
+                        "TAIEX".to_string(),
+                        vec![
+                            IndicatorObservation {
+                                date: date(2099, 1, 2),
+                                value: Decimal::from_str_exact("123.45").expect("decimal"),
+                            },
+                            IndicatorObservation {
+                                date: date(2099, 1, 5),
+                                value: Decimal::from_str_exact("123.45").expect("decimal"),
+                            },
+                        ],
+                    )]),
+                    errors: Vec::new(),
+                },
+                vec![
+                    "20990102".to_string(),
+                    "20990105".to_string(),
+                    "20990102".to_string()
+                ],
+            ),
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_observations_keeps_network_failures_after_one_retry() {
+        let (base_url, server) =
+            start_sequence_server(vec![truncated_response(), truncated_response()]);
+        let client = TwseClient::without_rate_limiter(&base_url).expect("client");
+
+        let result = client
+            .fetch_observations(&["TAIEX"], date(2099, 1, 2), date(2099, 1, 2))
+            .await
+            .expect("fetch observations")
+            .errors
+            .into_iter()
+            .map(|error| (error.date, error.message.starts_with("network error: ")))
+            .collect::<Vec<_>>();
+        let requested_dates = server.join().expect("join test server");
+
+        assert_eq!(
+            (result, requested_dates),
+            (
+                vec![(date(2099, 1, 2), true)],
+                vec!["20990102".to_string(), "20990102".to_string()],
+            ),
+        );
+    }
+
+    #[tokio::test]
+    async fn fetch_observations_does_not_retry_parse_failures() {
+        let invalid_response = http_lines(indoc! {"
+            HTTP/1.1 200 OK
+            Content-Length: 1
+            Connection: close
+
+            {"});
+        let (base_url, server) = start_sequence_server(vec![invalid_response]);
+        let client = TwseClient::without_rate_limiter(&base_url).expect("client");
+
+        let result = client
+            .fetch_observations(&["TAIEX"], date(2099, 1, 2), date(2099, 1, 2))
+            .await
+            .expect("fetch observations")
+            .errors;
+        let requested_dates = server.join().expect("join test server");
+
+        let parse_error = serde_json::from_str::<serde_json::Value>("{")
+            .expect_err("invalid JSON")
+            .to_string();
+        assert_eq!(
+            (result, requested_dates),
+            (
+                vec![IndicatorObservationBatchError {
+                    date: date(2099, 1, 2),
+                    message: format!("failed to parse response: TWSE response: {parse_error}"),
+                }],
+                vec!["20990102".to_string()],
             ),
         );
     }
