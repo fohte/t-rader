@@ -383,6 +383,26 @@ const normalizeReasoningReplay = (
   requestMessages: readonly unknown[][],
 ) => ({ structuredResponse, requestMessages })
 
+const normalizeTruncatedResponseRetry = (
+  result: PhaseAgentResult,
+  callCount: number,
+  retryRequestMatches: boolean,
+  replayedToolConversation: unknown,
+  successfulSearch: {
+    attemptCount: number
+    results: readonly string[]
+    conversation: unknown
+  },
+) => ({
+  structuredResponse: result.structuredResponse,
+  callCount,
+  retryRequestMatches,
+  replayedToolConversation,
+  searchAttemptCount: successfulSearch.attemptCount,
+  successfulSearchResults: successfulSearch.results,
+  successfulToolConversation: successfulSearch.conversation,
+})
+
 const normalizeAttemptOutcome = (callCount: number, outcome: string) => ({
   callCount,
   outcome,
@@ -1472,54 +1492,15 @@ describe('createStrategyAgentDeps', () => {
     })
   }
 
-  const buildStructuredOutputStreamResponse = (
-    callId: string,
-    requestBody: string,
-  ): Response => {
-    const { tools } = toolCallRequestSchema.parse(JSON.parse(requestBody))
+  const buildSseResponse = (events: readonly unknown[]): Response => {
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [
-                {
-                  index: 0,
-                  finish_reason: null,
-                  delta: {
-                    role: 'assistant',
-                    tool_calls: [
-                      {
-                        index: 0,
-                        id: callId,
-                        type: 'function',
-                        function: {
-                          name: pickStructuredOutputToolName(tools),
-                          arguments: JSON.stringify({
-                            status: 'completed',
-                            message: 'done',
-                          }),
-                        },
-                      },
-                    ],
-                  },
-                },
-              ],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [{ index: 0, finish_reason: 'tool_calls', delta: {} }],
-            })}\n\n`,
-          ),
-        )
+        for (const event of events) {
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify(event)}\n\n`),
+          )
+        }
         controller.enqueue(encoder.encode('data: [DONE]\n\n'))
         controller.close()
       },
@@ -1530,34 +1511,84 @@ describe('createStrategyAgentDeps', () => {
     })
   }
 
-  const buildRolelessModelStreamResponse = (callId: string): Response => {
-    const encoder = new TextEncoder()
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(
-          encoder.encode(
-            `data: ${JSON.stringify({
-              id: callId,
-              model: 'example-model-test-stream',
-              choices: [
+  const buildToolCallStreamResponse = (
+    callId: string,
+    toolCall: { name: string; arguments: string },
+  ): Response =>
+    buildSseResponse([
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [
+          {
+            index: 0,
+            finish_reason: null,
+            delta: {
+              role: 'assistant',
+              tool_calls: [
                 {
                   index: 0,
-                  finish_reason: 'stop',
-                  delta: { content: '' },
+                  id: callId,
+                  type: 'function',
+                  function: toolCall,
                 },
               ],
-            })}\n\n`,
-          ),
-        )
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'))
-        controller.close()
+            },
+          },
+        ],
       },
-    })
-    return new Response(stream, {
-      status: 200,
-      headers: { 'content-type': 'text/event-stream' },
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [{ index: 0, finish_reason: 'tool_calls', delta: {} }],
+      },
+    ])
+
+  const buildStructuredOutputStreamResponse = (
+    callId: string,
+    requestBody: string,
+  ): Response => {
+    const { tools } = toolCallRequestSchema.parse(JSON.parse(requestBody))
+    return buildToolCallStreamResponse(callId, {
+      name: pickStructuredOutputToolName(tools),
+      arguments: JSON.stringify({ status: 'completed', message: 'done' }),
     })
   }
+
+  const buildTruncatedModelStreamResponse = (callId: string): Response =>
+    buildSseResponse([
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [
+          {
+            index: 0,
+            finish_reason: null,
+            delta: { role: 'assistant', content: 'partial response' },
+          },
+        ],
+      },
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [{ index: 0, finish_reason: 'length', delta: {} }],
+      },
+    ])
+
+  const buildRolelessModelStreamResponse = (callId: string): Response =>
+    buildSseResponse([
+      {
+        id: callId,
+        model: 'example-model-test-stream',
+        choices: [
+          {
+            index: 0,
+            finish_reason: 'stop',
+            delta: { content: '' },
+          },
+        ],
+      },
+    ])
 
   const buildPartialModelStreamResponse = (
     ending:
@@ -1714,6 +1745,155 @@ describe('createStrategyAgentDeps', () => {
             content: 'unused in these tests',
           },
         ],
+      ],
+    })
+  }, 15_000)
+
+  it('retries an output-truncated SSE response with the rejected tool result in context', async () => {
+    const requestBodies: string[] = []
+    let callCount = 0
+    let searchAttemptCount = 0
+    const successfulSearchResults: string[] = []
+    const model = buildStubModel((_url, init) => {
+      callCount += 1
+      const body = getRequestBody(init)
+      requestBodies.push(body)
+      if (callCount === 1) {
+        return Promise.resolve(
+          buildToolCallStreamResponse('synthetic-tool-call', {
+            name: 'search',
+            arguments: '{}',
+          }),
+        )
+      }
+      if (callCount === 2) {
+        return Promise.resolve(
+          buildTruncatedModelStreamResponse('synthetic-truncated-response'),
+        )
+      }
+      if (callCount === 3) {
+        return Promise.resolve(
+          buildToolCallStreamResponse('synthetic-retried-tool-call', {
+            name: 'search',
+            arguments: '{}',
+          }),
+        )
+      }
+      return Promise.resolve(
+        buildStructuredOutputStreamResponse(
+          'synthetic-successful-response',
+          body,
+        ),
+      )
+    }, true)
+    const failedTool = new DynamicStructuredTool({
+      name: 'search',
+      description: 'Returns a demo result.',
+      schema: z.object({}),
+      func: () => {
+        searchAttemptCount += 1
+        if (searchAttemptCount === 1) {
+          return Promise.reject(new Error('synthetic tool failure'))
+        }
+        const result = 'synthetic search result'
+        successfulSearchResults.push(result)
+        return Promise.resolve(result)
+      },
+    })
+    const deps = createStrategyAgentDeps(baseConfig)
+    const agent = buildPhaseAgentUnderTest(deps, {
+      model,
+      tools: [failedTool],
+      systemPrompt: 'test system prompt',
+    })
+
+    const result = await agent.invoke({ messages: [new HumanMessage('hi')] })
+    const requestMessages = requestBodies
+      .slice(1)
+      .map(
+        (body) =>
+          z
+            .object({ messages: z.array(z.record(z.string(), z.unknown())) })
+            .parse(JSON.parse(body)).messages,
+      )
+    const replayedToolConversation = requestMessages[0]?.filter(
+      (message) =>
+        message['role'] === 'assistant' || message['role'] === 'tool',
+    )
+    const successfulToolConversation = requestMessages[2]?.filter(
+      (message) =>
+        message['role'] === 'assistant' || message['role'] === 'tool',
+    )
+
+    expect(
+      normalizeTruncatedResponseRetry(
+        result,
+        callCount,
+        requestBodies[1] === requestBodies[2],
+        replayedToolConversation,
+        {
+          attemptCount: searchAttemptCount,
+          results: successfulSearchResults,
+          conversation: successfulToolConversation,
+        },
+      ),
+    ).toEqual({
+      structuredResponse: { status: 'completed', message: 'done' },
+      callCount: 4,
+      retryRequestMatches: true,
+      replayedToolConversation: [
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              id: 'synthetic-tool-call',
+              type: 'function',
+              function: { name: 'search', arguments: '{}' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'synthetic-tool-call',
+          content: 'Error: synthetic tool failure\n Please fix your mistakes.',
+        },
+      ],
+      searchAttemptCount: 2,
+      successfulSearchResults: ['synthetic search result'],
+      successfulToolConversation: [
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              id: 'synthetic-tool-call',
+              type: 'function',
+              function: { name: 'search', arguments: '{}' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'synthetic-tool-call',
+          content: 'Error: synthetic tool failure\n Please fix your mistakes.',
+        },
+        {
+          role: 'assistant',
+          content: '',
+          tool_calls: [
+            {
+              id: 'synthetic-retried-tool-call',
+              type: 'function',
+              function: { name: 'search', arguments: '{}' },
+            },
+          ],
+        },
+        {
+          role: 'tool',
+          tool_call_id: 'synthetic-retried-tool-call',
+          content: 'synthetic search result',
+        },
       ],
     })
   }, 15_000)

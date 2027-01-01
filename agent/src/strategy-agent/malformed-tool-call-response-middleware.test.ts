@@ -59,32 +59,56 @@ const buildAgent = (
     ],
   })
 
+const invokeWithFakeTimers = async <T>(
+  model: ScriptedChatModel,
+  options: {
+    readonly tools?: readonly DynamicStructuredTool[]
+  },
+  onResolved: () => T,
+  onRejected: (error: unknown) => T,
+): Promise<T> => {
+  const agent = buildAgent(model, options.tools)
+  vi.useFakeTimers()
+  try {
+    const result = agent
+      .invoke({ messages: [new HumanMessage('sample request')] })
+      .then(onResolved, onRejected)
+    await vi.runAllTimersAsync()
+    return await result
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 const runAgent = async (
   model: ScriptedChatModel,
   options: {
     readonly tools?: readonly DynamicStructuredTool[]
     readonly toolArguments?: unknown[]
   } = {},
-) => {
-  const agent = buildAgent(model, options.tools)
-  vi.useFakeTimers()
-  try {
-    const result = agent
-      .invoke({ messages: [new HumanMessage('sample request')] })
-      .then(
-        () => 'resolved' as const,
-        () => 'rejected' as const,
-      )
-    await vi.runAllTimersAsync()
-    return {
-      outcome: await result,
-      attempts: model.attempts,
-      toolArguments: options.toolArguments ?? [],
-    }
-  } finally {
-    vi.useRealTimers()
-  }
-}
+) => ({
+  outcome: await invokeWithFakeTimers(
+    model,
+    options,
+    () => 'resolved' as const,
+    () => 'rejected' as const,
+  ),
+  attempts: model.attempts,
+  toolArguments: options.toolArguments ?? [],
+})
+
+const runAgentFailureWithFakeTimers = async (model: ScriptedChatModel) => ({
+  failure: await invokeWithFakeTimers(
+    model,
+    {},
+    () => undefined,
+    (error: unknown) =>
+      error instanceof Error
+        ? { name: error.name, message: error.message }
+        : { name: 'UnknownError', message: String(error) },
+  ),
+  attempts: model.attempts,
+})
 
 describe('malformedToolCallResponseMiddleware', () => {
   it.each([
@@ -175,18 +199,50 @@ describe('malformedToolCallResponseMiddleware', () => {
     })
   })
 
+  it('reports output truncation after exhausting retries', async () => {
+    const truncatedResponse = new AIMessage({
+      content: '',
+      response_metadata: { finish_reason: 'length' },
+    })
+    const model = new ScriptedChatModel([
+      truncatedResponse,
+      truncatedResponse,
+      truncatedResponse,
+    ])
+
+    expect(await runAgentFailureWithFakeTimers(model)).toEqual({
+      failure: {
+        name: 'MalformedToolCallResponseError',
+        message:
+          'malformedToolCallResponseMiddleware: response ended at the output limit before issuing a tool call',
+      },
+      attempts: 3,
+    })
+  })
+
   it.each([
-    { name: 'plain text', content: 'done' },
+    { name: 'plain text', response: new AIMessage('done') },
     {
       name: 'XML elements named function and parameter',
-      content: 'Documentation mentions <function> and <parameter> elements.',
+      response: new AIMessage(
+        'Documentation mentions <function> and <parameter> elements.',
+      ),
     },
     {
       name: 'capitalized XML elements',
-      content: 'Documentation mentions <Function> and <Parameter> elements.',
+      response: new AIMessage(
+        'Documentation mentions <Function> and <Parameter> elements.',
+      ),
     },
-  ])('passes $name without retrying', async ({ content }) => {
-    const model = new ScriptedChatModel([new AIMessage(content)])
+    {
+      name: 'a no-tool response that ended for another reason',
+      response: new AIMessage({
+        content: 'done',
+        response_metadata: { finish_reason: 'stop' },
+      }),
+    },
+  ])('passes $name without retrying', async ({ response }) => {
+    const model = new ScriptedChatModel([response])
 
     expect(await runAgent(model)).toEqual({
       outcome: 'resolved',
@@ -195,7 +251,7 @@ describe('malformedToolCallResponseMiddleware', () => {
     })
   })
 
-  it('executes a tool call with valid streamed arguments', async () => {
+  it('executes a valid tool call when the response reaches the output limit', async () => {
     const toolArguments: unknown[] = []
     const tool = new DynamicStructuredTool({
       name: 'demo_tool',
@@ -209,6 +265,7 @@ describe('malformedToolCallResponseMiddleware', () => {
     const model = new ScriptedChatModel([
       new AIMessageChunk({
         content: '',
+        response_metadata: { finish_reason: 'length' },
         tool_call_chunks: [
           {
             id: 'call_demo',
